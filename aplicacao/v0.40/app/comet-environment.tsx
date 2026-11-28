@@ -17,30 +17,39 @@ export function CometEnvironment({light}: {light: boolean}) {
   useEffect(() => {
     const layer = host.current!;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let width = 0, height = 0;
+    let width = 0, height = 0, dpr = 1;
     let backend: CometRenderer | null = null;
     let canvas: HTMLCanvasElement | null = null;
     let visible = typeof IntersectionObserver === 'undefined';
-    let loading = false, disposed = false;
+    let loading = false, attempted = false, disposed = false;
     let frameId = 0, last = 0, lastDraw = 0, seconds = 2.8;
     let sampleTime = 0, sampleFrames = 0;
     let quality = cometQuality.length - 1;
 
-    const allowed = () => visible && !document.hidden && width>0 && height>0;
+    const allowed = () => !disposed && visible && !document.hidden && width>0 && height>0;
     function stop() {
       if (frameId) cancelAnimationFrame(frameId);
       frameId = last = lastDraw = sampleTime = sampleFrames = 0;
     }
     function fit() {
       if (!backend || !width || !height) return;
-      const frame = cometFrame(width,height,window.devicePixelRatio || 1,quality);
-      backend.resize(frame);
-      layer.dataset.cometQuality = String(quality+1);
+      try {
+        backend.resize(cometFrame(width,height,dpr,quality));
+        layer.dataset.cometQuality = String(quality+1);
+      } catch {
+        degrade();
+      }
     }
-    function render() { backend?.draw(seconds,currentLight.current); }
+    function render() {
+      try { backend?.draw(seconds,currentLight.current); }
+      catch { degrade(); }
+    }
+    function schedule() {
+      if (backend && allowed() && !motion.matches && !frameId) frameId = requestAnimationFrame(animate);
+    }
     function animate(now: number) {
       frameId = 0;
-      if (!allowed() || motion.matches) return;
+      if (!allowed() || motion.matches || !backend) return;
       if (last) {
         const elapsed = now-last;
         seconds += Math.min(120,elapsed)/1000;
@@ -58,15 +67,15 @@ export function CometEnvironment({light}: {light: boolean}) {
         lastDraw = now;
         render();
       }
-      frameId = requestAnimationFrame(animate);
+      schedule();
     }
     function refresh() {
       layer.dataset.cometMotion = motion.matches ? 'reduced' : allowed() && backend ? 'running' : 'paused';
       if (!allowed() || motion.matches || !backend) stop();
       if (!allowed()) return;
-      if (!backend && !loading) void start();
-      else if (motion.matches) render();
-      else if (backend && !frameId) frameId = requestAnimationFrame(animate);
+      if (!attempted && !loading) void start();
+      if (motion.matches) render();
+      else schedule();
     }
     function replaceCanvas() {
       canvas = document.createElement('canvas');
@@ -74,40 +83,58 @@ export function CometEnvironment({light}: {light: boolean}) {
       layer.replaceChildren(canvas);
       return canvas;
     }
-    function fallback() {
+    function release() {
+      stop();
+      canvas?.removeEventListener('webglcontextlost',degrade);
+      const previous = backend;
+      backend = null;
+      canvas = null;
+      try { previous?.destroy(); }
+      catch { /* The failed graphics driver cannot hold up navigation. */ }
+      layer.replaceChildren();
+    }
+    function useCanvas() {
       try { backend = createCometCanvas(replaceCanvas()); }
       catch { backend = null; }
+      if (!backend) release();
       layer.dataset.cometRenderer = backend?.kind ?? 'css';
-    }
-    function abandonWebGL() {
-      canvas?.removeEventListener('webglcontextlost',abandonWebGL);
-      stop();
-      backend?.destroy();
-      fallback();
       fit();
+    }
+    function degrade() {
+      const webgl = backend?.kind==='webgl';
+      release();
+      if (webgl) useCanvas();
+      else layer.dataset.cometRenderer = 'css';
       refresh();
     }
     async function start() {
       loading = true;
       try {
         const {createCometWebGL} = await import('../lib/comet-webgl');
-        if (disposed) return;
+        if (!allowed()) return;
+        attempted = true;
         const target = replaceCanvas();
         backend = createCometWebGL(target);
-        target.addEventListener('webglcontextlost',abandonWebGL,{once:true});
+        target.addEventListener('webglcontextlost',degrade,{once:true});
         layer.dataset.cometRenderer = backend.kind;
+        fit();
       } catch {
-        if (disposed) return;
-        fallback();
+        if (!allowed()) return;
+        attempted = true;
+        release();
+        useCanvas();
+      } finally {
+        loading = false;
+        if (!disposed) refresh();
       }
-      fit();
-      refresh();
     }
     function measure() {
       const nextWidth = layer.clientWidth, nextHeight = layer.clientHeight;
-      if (width!==nextWidth || height!==nextHeight) {
+      const nextDpr = window.devicePixelRatio || 1;
+      if (width!==nextWidth || height!==nextHeight || dpr!==nextDpr) {
         width=nextWidth;
         height=nextHeight;
+        dpr=nextDpr;
         fit();
       }
       refresh();
@@ -128,16 +155,13 @@ export function CometEnvironment({light}: {light: boolean}) {
 
     return () => {
       disposed = true;
-      stop();
       visibility?.disconnect();
       resize?.disconnect();
       window.removeEventListener('resize',measure);
       document.removeEventListener('visibilitychange',refresh);
       motion.removeEventListener('change',refresh);
       refreshTone.current = null;
-      canvas?.removeEventListener('webglcontextlost',abandonWebGL);
-      backend?.destroy();
-      layer.replaceChildren();
+      release();
     };
   },[]);
 

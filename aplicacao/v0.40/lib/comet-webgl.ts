@@ -14,18 +14,31 @@ export function createCometWebGL(canvas: HTMLCanvasElement): CometRenderer {
     context.getExtension('WEBGL_lose_context')?.loseContext();
     throw Error('WebGL sem suporte ao buffer de vértices.');
   }
-  const renderer = new Renderer(options);
+  let renderer: Renderer;
+  try { renderer = new Renderer({...options,webgl:modern?2:1}); }
+  catch (error) {
+    context.getExtension('WEBGL_lose_context')?.loseContext();
+    throw error;
+  }
   const gl = renderer.gl;
   const programs: Program[] = [];
   const geometries: Geometry[] = [];
+  let released = false;
   function destroy() {
-    for (const geometry of geometries) geometry.remove();
-    for (const program of programs) {
-      const shaders = gl.getAttachedShaders(program.program) ?? [];
-      program.remove();
-      shaders.forEach(shader => gl.deleteShader(shader));
+    if (released) return;
+    released = true;
+    try {
+      if (gl.isContextLost()) return;
+      for (const geometry of geometries) geometry.remove();
+      for (const program of programs) {
+        const shaders = gl.getAttachedShaders(program.program) ?? [];
+        program.remove();
+        shaders.forEach(shader => gl.deleteShader(shader));
+      }
+    } finally {
+      programs.length = geometries.length = 0;
+      if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
-    if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
   try {
     const uniforms = {

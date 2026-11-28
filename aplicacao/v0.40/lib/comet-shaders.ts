@@ -1,3 +1,5 @@
+import { cometSky, cometVents } from './comet-frame.ts';
+
 export const cometVertex = `
 attribute vec2 position;
 varying vec2 vUv;
@@ -18,8 +20,8 @@ uniform float uLight;
 float gaussian(float x) { return exp(-x*x); }
 
 // Two related curves keep dust and plasma on the same flight path.
-float plasmaAxis(float t) { return .25 * sin(5.4 * t) - 1.12 * t*t; }
-float dustAxis(float t) { return .44 * sin(3.8 * t) - 4.2 * t*t; }
+float plasmaAxis(float t) { return .38 * sin(5.0 * t) - 1.27 * t*t; }
+float dustAxis(float t) { return .55 * sin(3.6 * t) - 4.0 * t*t; }
 `;
 
 export const cometFragment = `
@@ -49,6 +51,15 @@ vec4 paint(vec4 behind, vec3 rgb, float a) {
   return vec4(rgb * a, a) + behind * (1. - a);
 }
 
+float emission(vec2 q, vec2 mouth, vec2 direction, float time) {
+  vec2 p = q-mouth;
+  float reach = dot(p,direction);
+  float sidelong = dot(p,vec2(-direction.y,direction.x));
+  float sway = .20 * reach * sin(2.6*reach - time);
+  float cone = gaussian((sidelong-sway)/(.105 + .31*max(0.,reach)));
+  return cone * smoothstep(-.05,.27,reach) * (1. - smoothstep(.42,2.45,reach));
+}
+
 void main() {
   vec2 xy = (vUv - uHead) * vec2(uFrame.x, 1.);
   vec2 q = vec2(dot(xy, uAxis), dot(xy, vec2(-uAxis.y, uAxis.x))) / uFrame.y;
@@ -58,68 +69,84 @@ void main() {
   float radial = length(q);
   vec4 scene = vec4(0.);
 
-  if (q.x < .6 && t < 1.27 && abs(q.y) < 12.) {
-    float life = (1. - smoothstep(.39,1.23,t)) * (1. - smoothstep(-.62,.63,q.x))
-      * (1. - smoothstep(9.,12.,abs(q.y)));
-    float fan = sqrt(t + .013);
-    float ionY = (q.y - plasmaAxis(t)) / (.43 + 3.4 * fan);
-    float dustY = (q.y - dustAxis(t)) / (.61 + 5.9 * fan);
+  if (q.x < .64 && t < 1.24 && abs(q.y) < 12.) {
+    float life = (1. - smoothstep(.32,1.24,t)) * (1. - smoothstep(-.95,.64,q.x))
+      * (1. - smoothstep(8.2,12.,abs(q.y)));
+    float fan = sqrt(t + .018);
+    float ionY = (q.y - plasmaAxis(t)) / (.88 + 3.63 * fan);
+    float dustY = (q.y - dustAxis(t)) / (.92 + 5.72 * fan);
 
-    // Advect the noise along the tail and bend its cross-section at a different rate.
-    vec2 flow = vec2(t*6.2 - uTime*.79, ionY*3.65);
-    float bend = fbm(vec2(flow.x*.47, ionY*1.6 + .23*sin(uTime*.48)))*2. - 1.;
-    flow.y += bend * (.36 + .61*t);
+    // Advected eddies swell and overlap along the cross-section of the outflow.
+    vec2 flow = vec2(t*5.4 - uTime*.54, ionY*2.45);
+    float eddies = noise(vec2(flow.x*.62 + 14., flow.y*.85));
+    float warp = (eddies-.5)*1.54 + .29*sin(t*18.-uTime*.89+2.8*ionY);
+    flow.y += warp * (.37+.72*t);
     float sheets = fbm(flow);
-    float crossings = noise(vec2(flow.x*1.43 + 10., flow.y*2.0 + sheets*1.4));
-    float strands = pow(max(0., 1. - abs(crossings - .49)*2.9), 3.0);
-    float ion = gaussian(ionY * 1.47) * (.15 + .53*sheets + .37*strands)
-      * gaussian(t * .97) * life;
+    float knots = noise(vec2(flow.x*1.78 + 8., flow.y*1.63 + sheets*1.7));
+    float condensation = smoothstep(.22,.82,.73*sheets+.27*knots);
+    float folded = gaussian(ionY*1.37 + warp*.43);
+    float spread = gaussian((ionY+.76)*1.18 + warp*.43);
+    float ion = (.73*folded+.27*spread) * (.19+.69*condensation)
+      * (1. - .25*t) * life;
 
-    vec2 drift = vec2(t*4.8 - uTime*.34 + 17., dustY*3.2);
-    float grit = fbm(drift + vec2(0.,bend*.46));
-    float dust = gaussian(dustY * 1.31) * (.31 + .69*grit) * (1. - .31*t) * life;
-    float veil = gaussian((q.y + 1.2*t*t) / (.9+8.2*fan)) * life;
-    vec3 ionColor = mix(mix(vec3(.18,.43,.78),vec3(.59,.91,.96),sheets),vec3(.19,.41,.64),uLight);
-    vec3 dustColor = mix(mix(vec3(.31,.31,.5),vec3(.78,.61,.44),grit),vec3(.57,.47,.67),uLight);
-    scene = paint(scene,mix(vec3(.14,.31,.61),vec3(.49,.56,.75),uLight),veil*.18);
-    scene = paint(scene,dustColor,dust * mix(.58,.40,uLight));
-    scene = paint(scene,ionColor,ion * mix(1.06,.81,uLight));
+    vec2 drift = vec2(t*4.6 - uTime*.27 + 17., dustY*2.53);
+    float grit = fbm(drift + vec2(eddies*.62,warp*.46));
+    float dust = gaussian(dustY*1.16 + .35*warp) * (.19+.80*grit) * (1.-.32*t) * life;
+    float shoulder = gaussian((q.y + 1.4*t*t) / (1.12+6.4*fan)) * life;
+    vec3 ionColor = mix(mix(vec3(.19,.44,.68),vec3(.55,.79,.85),sheets),vec3(.25,.47,.63),uLight);
+    vec3 dustColor = mix(mix(vec3(.40,.33,.43),vec3(.75,.59,.44),grit),vec3(.59,.45,.52),uLight);
+    scene = paint(scene,mix(vec3(.23,.35,.56),vec3(.49,.56,.72),uLight),shoulder*.17);
+    scene = paint(scene,dustColor,dust * mix(.56,.43,uLight));
+    scene = paint(scene,ionColor,ion * mix(1.03,.87,uLight));
   }
 
   if (radial < 6.6) {
-    vec2 nasal = q - vec2(.26, .03);
-    float comaDistance = length(nasal * vec2(.74,1.14));
-    float haziness = fbm(nasal*.93 + vec2(uTime*.22,-uTime*.12));
+    vec2 nasal = q - vec2(.14, .07);
+    float haziness = fbm(nasal*.82 + vec2(uTime*.18,-uTime*.10));
+    float comaDistance = length((nasal+vec2(haziness-.49,haziness*.29))*vec2(.65,1.0));
     float boundary = 1. - smoothstep(4.1,6.5,radial);
-    float coma = exp(-comaDistance*.69) * (.43 + haziness*.57) * boundary;
-    float halo = gaussian(length(q * vec2(.71,1.16))/3.56) * boundary;
-    scene = paint(scene,mix(vec3(.27,.67,.94),vec3(.34,.58,.81),uLight),halo*.19);
-    scene = paint(scene,mix(vec3(.68,.90,1.),vec3(.23,.50,.73),uLight),coma*.66);
+    float coma = exp(-comaDistance*.71) * (.24 + haziness*.74) * boundary;
+    float halo = gaussian(length(q * vec2(.78,1.16))/3.42) * boundary;
+    float vapor = emission(q,vec2(${cometVents[0].join(',')}),normalize(vec2(-.39,.92)),uTime*.68);
+    vapor += .75 * emission(q,vec2(${cometVents[1].join(',')}),normalize(vec2(.86,-.51)),uTime*.48+2.8);
+    scene = paint(scene,mix(vec3(.30,.58,.79),vec3(.39,.59,.75),uLight),halo*.18);
+    scene = paint(scene,mix(vec3(.62,.83,.89),vec3(.26,.49,.68),uLight),coma*.63);
+    scene = paint(scene,mix(vec3(.68,.86,.88),vec3(.35,.53,.68),uLight),vapor*.18);
   }
 
   // A lumpy projected ellipsoid with a lit surface normal and seeded relief.
   if (radial < 1.57) {
-    float phase = uTime * .12;
-    vec2 p = mat2(cos(phase),-sin(phase),sin(phase),cos(phase)) * q * vec2(.91,1.13);
+    float phase = uTime * .085;
+    mat2 rotation = mat2(cos(phase),-sin(phase),sin(phase),cos(phase));
+    vec2 p = rotation * q * vec2(.91,1.13);
     float theta = atan(p.y,p.x);
     float edge = .81 + .13*sin(theta*3.+.86) + .066*cos(theta*5.-.24);
     edge += .078*(noise(vec2(cos(theta),sin(theta))*4.6 + 24.)*2. - 1.);
     float distance = length(p)/edge;
     float coverage = 1. - smoothstep(.91,1.04,distance);
-    vec3 normal = normalize(vec3(q/edge,sqrt(max(.015,1. - distance*distance))));
-    float terrain = fbm(p*7.0 + vec2(sin(phase),cos(phase))*1.4);
-    float fine = noise(p*29.);
-    float seams = smoothstep(.47,.54,fbm(p*8.7 + terrain*2.8));
-    float illumination = max(0., dot(normal,normalize(vec3(.71,.46,.58))));
-    illumination = clamp(illumination + (terrain-.55)*.47,0.,1.);
-    vec3 rock = mix(vec3(.085,.11,.17),vec3(.60,.64,.68),illumination*(.59 + .48*terrain));
-    rock += vec3(.33,.38,.40) * seams * .33 * illumination;
-    rock += vec3(.14,.15,.16) * (fine - .46);
-    float ice = smoothstep(.61,.86,terrain + fine*.14) * illumination;
-    rock += ice * vec3(.35,.57,.66);
-    float rim = gaussian((distance-.92)*7.5) * illumination*illumination;
-    scene = paint(scene,vec3(.57,.82,.96),rim*.44);
-    scene = paint(scene,clamp(rock,0.,1.),coverage*.97);
+    float terrain = fbm(p*5.5 + 17.);
+    vec2 ridge = p*10.8 + 2.7*terrain;
+    float relief = noise(ridge);
+    vec2 slope = vec2(noise(ridge+vec2(.36,0.)),noise(ridge+vec2(0.,.36))) - relief;
+    vec3 normal = normalize(vec3(q/edge - .85*rotation*slope,sqrt(max(.025,1. - distance*distance))));
+    vec3 light = normalize(vec3(.69,.51,.54));
+    float lit = smoothstep(-.12,.96,dot(normal,light));
+    float grain = noise(p*29.);
+    float veins = noise(p*4.7 + 9.);
+    vec3 stone = mix(vec3(.16,.19,.24),vec3(.39,.29,.24),veins*.73);
+    vec3 rock = stone*(.31+lit*(.87+.33*terrain)) + vec3(.22,.24,.27)*lit*relief*.52;
+    rock += (grain-.49)*.122;
+
+    // Small exposed ice patches have their own albedo and a directed glint.
+    float pockets = gaussian(length(p-vec2(.30,.44))*2.9)*.49
+      + gaussian(length(p-vec2(.49,-.32))*4.1)*.37;
+    float ice = smoothstep(.65,.84,.59*terrain+.34*relief+pockets);
+    float glint = pow(max(0.,dot(normal,normalize(light+vec3(.02,.03,.96)))),8.);
+    rock = mix(rock,vec3(.39,.60,.66)*(.48+lit*.61),ice*.90);
+    rock += ice*glint*(.14+.38*grain)*vec3(.62,.82,.91);
+    float rim = gaussian((distance-.96)*11.) * lit*lit;
+    scene = paint(scene,vec3(.49,.73,.83),rim*.24);
+    scene = paint(scene,clamp(rock,0.,1.),coverage*.98);
   }
 
   gl_FragColor = scene;
@@ -132,12 +159,12 @@ attribute vec4 seed;
 varying mediump vec4 vParticle; // bearing, length, alpha, and dust flag
 ${cometUniforms}
 
-float envelope(float t) { return smoothstep(0.,.12,t) * (1. - smoothstep(.84,1.,t)); }
+float envelope(float t) { return smoothstep(0.,.16,t) * (1. - smoothstep(.78,1.,t)); }
 
 // A perspective projection of fresh particles approaching the camera.
 vec2 project(vec2 origin, float t, float layer) {
-  float z = mix(2.75 - .47*layer, 1.54 - .47*layer, t);
-  return origin / z - vec2(uAxis.x, uAxis.y*uFrame.x) * t * (.40 + .38*layer);
+  float z = mix(${cometSky.farZ}, ${cometSky.nearZ}, t) - ${cometSky.separation}*layer;
+  return origin / z - vec2(uAxis.x, uAxis.y*uFrame.x) * t * (${cometSky.drift} + ${cometSky.driftDepth}*layer);
 }
 
 void main() {
@@ -151,32 +178,34 @@ void main() {
 
   if (dust) {
     float age = fract(seed.z + uTime*(.15 + seed.x*.09));
-    float t = age * (.47 + .54*seed.y);
-    float spread = (seed.x - .5) * (1.2 + 6.5*sqrt(max(.001,t)));
+    float t = age * (.44 + .55*seed.y);
+    float spread = (seed.x - .5) * (1.75 + 6.5*sqrt(max(.001,t)));
     float crossFlow = .5*(plasmaAxis(t)+dustAxis(t)) + spread
       + .54*sin(t*9.3 + seed.y*9. + .31*uTime) * min(1.,t*3.);
     vec2 a = vec2(-uFrame.z*t, uFrame.y*crossFlow);
     vec2 offset = uAxis*a.x + vec2(-uAxis.y,uAxis.x)*a.y;
     position = 2.*(uHead + offset/vec2(uFrame.x,1.)) - 1.;
-    opacity = envelope(age) * (.17 + .39*seed.y) * (1. - .50*t);
-    streak = .13 + seed.x*.39;
-    size = (1.1 + 5.8*seed.y*seed.y) * uFrame.w;
+    opacity = envelope(age) * (.20 + .32*seed.y) * (1. - .48*t);
+    streak = .13 + seed.x*.23;
+    size = (1.1 + 4.9*seed.y*seed.y) * uFrame.w;
     direction = -uAxis;
   } else {
-    float rate = .028 + .057*depth + .024*depth*depth;
+    float rate = ${cometSky.speed} + ${cometSky.speedDepth}*depth + ${cometSky.speedNear}*depth*depth;
     float t = fract(seed.z + uTime*rate);
-    vec2 origin = (2.*seed.xy - 1.) * vec2(3.38,3.08);
+    vec2 origin = (2.*seed.xy - 1.) * vec2(${cometSky.spreadX},${cometSky.spreadY});
     position = project(origin,t,depth);
     vec2 shift = project(origin,min(.999,t+.003),depth) - position;
     direction = vec2(shift.x*uFrame.x,shift.y);
-    opacity = envelope(t) * (.25 + .48*seed.y) * (.64 + .14*depth);
-    streak = depth < .5 ? .03 : .19 + .27*depth;
-    size = (.91 + depth*depth*2.1 + 2.1*seed.x*seed.x) * uFrame.w;
+    float sizeShift = .71 + t*.54;
+    opacity = envelope(t) * (.23 + .49*seed.y) * (.57 + .15*depth) * sizeShift;
+    streak = depth < .5 ? .035 : (.14 + .17*depth) * sizeShift;
+    size = (.83 + depth*depth*1.64 + 1.63*seed.x*seed.x) * sizeShift * uFrame.w;
   }
 
   gl_Position = vec4(position,0.,1.);
   gl_PointSize = max(1.,size);
-  vParticle = vec4(atan(direction.y,direction.x),streak,opacity,float(dust));
+  float edge = smoothstep(0.,${cometSky.edge},1.-max(abs(position.x),abs(position.y)));
+  vParticle = vec4(atan(direction.y,direction.x),streak,opacity*edge,float(dust));
 }
 `;
 

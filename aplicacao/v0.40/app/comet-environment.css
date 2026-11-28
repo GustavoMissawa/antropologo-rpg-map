@@ -1,13 +1,13 @@
 .orbital-chrome .main-wrap.comet-workspace {
   --comet-scene-height: clamp(455px, 69svh, 710px);
   --comet-open-space: clamp(155px, 22svh, 235px);
-  --comet-starlight: #496a992b;
-  --comet-scatter: #38486c34;
+  --comet-starlight: #466a9a2a;
+  --comet-scatter: #384e6c2c;
 }
 
 :root[data-mode='light'] .orbital-chrome .main-wrap.comet-workspace {
-  --comet-starlight: #90acd85e;
-  --comet-scatter: #bfbad94a;
+  --comet-starlight: #9cb7d64f;
+  --comet-scatter: #b9b7d739;
 }
 
 :root .orbital-chrome .main-wrap.comet-workspace::before,
@@ -25,7 +25,7 @@
   background:
     radial-gradient(ellipse at 76% 42%, var(--comet-starlight), transparent 58%),
     radial-gradient(ellipse at 33% 55%, var(--comet-scatter), transparent 68%);
-  mask-image: linear-gradient(to bottom, transparent, #000 13%, #000 61%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 17%, #000 62%, #0007 84%, transparent);
 }
 
 .comet-environment-canvas {
@@ -46,7 +46,7 @@
 .comet-workspace .orbital-workspace-heading::before { content: none; }
 
 .comet-workspace .orbital-collection-sidebar {
-  background: linear-gradient(90deg, var(--workspace-paper), color-mix(in srgb, var(--workspace-paper) 48%, transparent));
+  background: linear-gradient(90deg, var(--workspace-paper), color-mix(in srgb, var(--workspace-paper) 65%, transparent));
 }
 
 @media (max-width: 640px) {

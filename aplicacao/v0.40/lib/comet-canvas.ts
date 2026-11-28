@@ -1,5 +1,49 @@
-import { cometParticles, cometSeed, type CometFrame, type CometRenderer } from './comet-frame';
-import { orbitalRandom } from './orbital-noise';
+import { cometParticles, cometSeed, cometSky, cometVents, type CometFrame, type CometRenderer } from './comet-frame';
+import { createOrbitalNoise, orbitalRandom, smoothUnit } from './orbital-noise';
+
+const nucleusNoise = createOrbitalNoise(cometSeed ^ 0x8aad674e);
+
+function paintNucleus(ctx: CanvasRenderingContext2D, radius: number) {
+  const side = Math.ceil(Math.min(112,Math.max(40,radius*2.58)));
+  ctx.canvas.width = ctx.canvas.height = side;
+  const image = ctx.createImageData(side,side);
+  const noise = nucleusNoise;
+  for (let row=0;row<side;row++) {
+    for (let col=0;col<side;col++) {
+      const x = ((col+.5)/side-.5)*2.58, y = (.5-(row+.5)/side)*2.58;
+      const px = (x*.969+y*.247)*.91, py = (y*.969-x*.247)*1.13;
+      const angle = Math.atan2(py,px);
+      const edge = .81+.13*Math.sin(angle*3+.86)+.066*Math.cos(angle*5-.24)
+        + .078*(noise(Math.cos(angle)*4.6+24,Math.sin(angle)*4.6+24)*2-1);
+      const distance = Math.hypot(px,py)/edge;
+      if (distance>=1.04) continue;
+      const terrain = noise(px*5.5+17,py*5.5+17)*.67 + noise(px*11.3,py*11.3)*.33;
+      const u = px*10.8+2.7*terrain, v = py*10.8+2.7*terrain;
+      const relief = noise(u,v);
+      const nx = x/edge - .85*(noise(u+.36,v)-relief);
+      const ny = y/edge - .85*(noise(u,v+.36)-relief);
+      const nz = Math.sqrt(Math.max(.025,1-distance*distance));
+      const normal = Math.hypot(nx,ny,nz);
+      const lit = smoothUnit(((nx*.69+ny*.51+nz*.54)/normal+.12)/1.08);
+      const veins = noise(px*4.7+9,py*4.7+9)*.73;
+      const grain = noise(px*29,py*29);
+      const pockets = .49*Math.exp(-8.41*((px-.30)**2+(py-.44)**2))
+        + .37*Math.exp(-16.81*((px-.49)**2+(py+.32)**2));
+      const ice = smoothUnit((.59*terrain+.34*relief+pockets-.65)/.19)*.90;
+      const illumination = .31+lit*(.87+.33*terrain);
+      const dark = (1-ice)*illumination;
+      const frost = ice*(.48+.61*lit);
+      const glint = ice * Math.max(0,(nx*.41+ny*.31+nz*.86)/normal)**8 * (.14+.38*grain);
+      const texture = lit*relief*.52*(1-ice), grit = (grain-.49)*.122*(1-ice);
+      const i = (row*side+col)*4;
+      image.data[i] = 255*((.16+.23*veins)*dark+.22*texture+grit+.39*frost+.62*glint);
+      image.data[i+1] = 255*((.19+.10*veins)*dark+.24*texture+grit+.60*frost+.82*glint);
+      image.data[i+2] = 255*(.24*dark+.27*texture+grit+.66*frost+.91*glint);
+      image.data[i+3] = 250*(1-smoothUnit((distance-.91)/.13));
+    }
+  }
+  ctx.putImageData(image,0,0);
+}
 
 function diffuse(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, color: string) {
   ctx.save();
@@ -14,49 +58,35 @@ function diffuse(ctx: CanvasRenderingContext2D, x: number, y: number, width: num
 }
 
 /** Draw the still body once per size/palette. The sky uses the same flight clock. */
-function paintBody(ctx: CanvasRenderingContext2D, frame: CometFrame, light: boolean) {
+function paintBody(ctx: CanvasRenderingContext2D, frame: CometFrame, light: boolean, nucleus: HTMLCanvasElement) {
   const random = orbitalRandom(cometSeed ^ 0x76520ae2);
   const r = frame.radius * frame.height;
   const reach = frame.tail * frame.height;
-  const px = frame.head[0]*frame.width, py = (1-frame.head[1])*frame.height;
   ctx.clearRect(0,0,frame.width,frame.height);
   ctx.save();
-  ctx.translate(px,py);
-  ctx.rotate(-Math.atan2(frame.axis[1],frame.axis[0]));
-  for (let i=0;i<154;i++) {
-    const t = i/155, fan = Math.sqrt(t);
+  toHead(ctx,frame);
+  for (let i=0;i<144;i++) {
+    const t = i/147, fan = Math.sqrt(t+.018);
     const dust = i % 3 !== 0;
-    const y = (dust ? 3.8 : 1.12)*t*t + (random()-.5)*(dust?4.7:2.3)*fan;
-    ctx.globalAlpha = (.30 + .70*random()) * (1-t*t);
-    const color = dust ? (light?'#b488a42b':'#d6a58131') : (light?'#4a87c450':'#77c9e451');
-    diffuse(ctx,-t*reach,y*r,r*(.72+1.55*fan),r*(.45+fan*(dust?1.27:.93)),color);
+    const bend = dust ? 4*t*t-.55*Math.sin(3.6*t) : 1.27*t*t-.38*Math.sin(5*t);
+    const y = bend + (random()-.5)*(dust?5.4:3.8)*fan;
+    const fold = .30+.70*nucleusNoise(t*8+i%3,2.6*y);
+    ctx.globalAlpha = (.26+.56*random()) * fold * (light?.76:1) * (1-smoothUnit((t-.20)/.80));
+    const color = dust ? (light?'#aa7d8556':'#c595745e') : (light?'#4c82ab74':'#76b9d277');
+    diffuse(ctx,-t*reach,y*r,r*(.98+1.68*fan),r*(.64+fan*(dust?1.84:1.22)),color);
   }
   ctx.globalAlpha = 1;
-  diffuse(ctx,r*.30,0,r*4.6,r*3.45,light?'#6999c663':'#77c6ee5d');
-  diffuse(ctx,r*.52,-r*.12,r*1.72,r*1.49,light?'#579bd073':'#a0deef5d');
-  ctx.beginPath();
-  for (let i=0;i<29;i++) {
-    const angle = i*Math.PI*2/29;
-    const edge = r*(.81+.13*Math.sin(angle*3+.86)+.065*Math.cos(angle*5-.24)+.078*(random()-.5));
-    const x = Math.cos(angle)*edge*1.09, y = Math.sin(angle)*edge*.89;
-    if (i===0) ctx.moveTo(x,y);
-    else ctx.lineTo(x,y);
+  diffuse(ctx,r*.18,-r*.08,r*4.25,r*3.05,light?'#689dc35c':'#75b9da57');
+  diffuse(ctx,-r*.38,r*.06,r*2.65,r*1.56,light?'#547eab53':'#9bd8ea64');
+  for (const [i,[x,y]] of cometVents.entries()) {
+    const direction = i===0 ? -.35 : .86;
+    for (let d=0;d<5;d++) {
+      const reach = (d+1)*.31;
+      diffuse(ctx,(x+direction*reach)*r,(-y+(i===0?-.91:.51)*reach)*r,
+        r*(.19+.24*reach),r*(.28+.39*reach),light?'#466e8f27':'#a8dcdf2a');
+    }
   }
-  ctx.closePath();
-  const rock = ctx.createLinearGradient(r*.85,-r*.68,-r*.62,r*.56);
-  rock.addColorStop(0,'#d6e7ed');
-  rock.addColorStop(.28,'#8596aa');
-  rock.addColorStop(.66,'#39465c');
-  rock.addColorStop(1,'#151c2b');
-  ctx.fillStyle = rock;
-  ctx.fill();
-  ctx.clip();
-  for (let i=0;i<68;i++) {
-    const x = (random()-.5)*r*2, y = (random()-.5)*r*2;
-    const rim = (x-y*.72)>r*.17;
-    diffuse(ctx,x,y,r*(.022+.18*random()),r*(.03+.15*random()),
-      rim && i%3!==0?'#d5edf19e':'#080c1a64');
-  }
+  ctx.drawImage(nucleus,-1.29*r,-1.29*r,2.58*r,2.58*r);
   ctx.restore();
 }
 
@@ -64,9 +94,14 @@ export function createCometCanvas(canvas: HTMLCanvasElement): CometRenderer | nu
   const ctx = canvas.getContext('2d');
   const body = document.createElement('canvas');
   const art = body.getContext('2d');
-  if (!ctx || !art) return null;
+  const core = document.createElement('canvas');
+  const surface = core.getContext('2d');
+  const wisps = document.createElement('canvas');
+  const pigment = wisps.getContext('2d');
+  if (!ctx || !art || !surface || !pigment) return null;
+  wisps.width = 96;
+  wisps.height = 48;
   let frame: CometFrame, needsBody = true, lastLight: boolean;
-  let ionFade: CanvasGradient, dustFade: CanvasGradient;
   const seeds = cometParticles(153);
   return {
     kind:'canvas',
@@ -77,25 +112,15 @@ export function createCometCanvas(canvas: HTMLCanvasElement): CometRenderer | nu
       canvas.height = body.height = Math.max(1,Math.floor(frame.height*scale));
       ctx.setTransform(scale,0,0,scale,0,0);
       art.setTransform(scale,0,0,scale,0,0);
+      paintNucleus(surface,frame.radius*frame.height);
       needsBody = true;
     },
     draw(seconds,light) {
       if (needsBody || light!==lastLight) {
-        paintBody(art,frame,light);
-        const reach = frame.tail*frame.height;
-        ctx.save();
-        toHead(ctx,frame);
-        ionFade = ctx.createLinearGradient(0,0,-reach,0);
-        ionFade.addColorStop(0,'transparent');
-        ionFade.addColorStop(.15,light?'#5c9ad27a':'#abe7ee89');
-        ionFade.addColorStop(.48,light?'#5989c44d':'#5b9ddc63');
-        ionFade.addColorStop(1,'transparent');
-        dustFade = ctx.createLinearGradient(0,0,-reach*.91,0);
-        dustFade.addColorStop(0,'transparent');
-        dustFade.addColorStop(.17,light?'#a27f9c70':'#ddab7f75');
-        dustFade.addColorStop(.50,light?'#a27f9c45':'#b5858c56');
-        dustFade.addColorStop(1,'transparent');
-        ctx.restore();
+        paintBody(art,frame,light,core);
+        pigment.clearRect(0,0,96,48);
+        diffuse(pigment,24,24,24,24,light?'#4e80ac94':'#83b8d08c');
+        diffuse(pigment,72,24,24,24,light?'#a8798d78':'#d1a4826b');
         needsBody = false;
         lastLight = light;
       }
@@ -107,30 +132,35 @@ export function createCometCanvas(canvas: HTMLCanvasElement): CometRenderer | nu
         const offset = i*4;
         const a=seeds[offset],b=seeds[offset+1],c=seeds[offset+2],depth=seeds[offset+3];
         if (depth===3) continue;
-        const t = (c + seconds*(.028+.057*depth+.024*depth*depth)) % 1;
-        const z = (2.75-.47*depth) - 1.21*t;
-        const shift = t*(.4+.38*depth);
-        const x = (1 + (2*a-1)*3.38/z-shift*frame.axis[0])*frame.width/2;
-        const y = (1 - (2*b-1)*3.08/z+shift*frame.axis[1]*frame.aspect)*frame.height/2;
-        ctx.globalAlpha = (.32+.51*b) * Math.min(1,t/.12,(1-t)/.16);
-        const radius = .41 + depth*.40 + a*.38;
+        const t = (c+seconds*(cometSky.speed+cometSky.speedDepth*depth+cometSky.speedNear*depth*depth))%1;
+        const z = cometSky.farZ - (cometSky.farZ-cometSky.nearZ)*t - cometSky.separation*depth;
+        const drift = t*(cometSky.drift+cometSky.driftDepth*depth);
+        const px = (2*a-1)*cometSky.spreadX/z - drift*frame.axis[0];
+        const py = (2*b-1)*cometSky.spreadY/z - drift*frame.axis[1]*frame.aspect;
+        const edge = 1-Math.max(Math.abs(px), Math.abs(py));
+        if (edge<=0) continue;
+        const x = (1+px)*frame.width/2, y = (1-py)*frame.height/2;
+        const pulse = .71+.54*t;
+        ctx.globalAlpha = (.29+.51*b)*smoothUnit(Math.min(t/.16,(1-t)/.22))*smoothUnit(edge/cometSky.edge)*pulse;
+        const radius = (.44+depth*.36+a*.42)*pulse;
         ctx.beginPath();
         ctx.arc(x,y,radius,0,Math.PI*2);
         ctx.fill();
         if (depth===2) {
-          ctx.globalAlpha *= .43;
+          ctx.globalAlpha *= .38;
           ctx.lineWidth = radius;
           ctx.beginPath();
           ctx.moveTo(x,y);
-          ctx.lineTo(x+(2+7*b)*frame.axis[0],y-(2+7*b)*frame.axis[1]);
+          const reach = (2+4.5*b)*pulse;
+          ctx.lineTo(x+reach*frame.axis[0],y-reach*frame.axis[1]);
           ctx.stroke();
         }
       }
       ctx.globalAlpha = 1;
       ctx.drawImage(body,0,0,frame.width,frame.height);
-      paintFlow(ctx,frame,seconds,seeds,ionFade,dustFade,light);
+      paintFlow(ctx,frame,seconds,seeds,wisps,light);
     },
-    destroy() { canvas.width=canvas.height=body.width=body.height=1; },
+    destroy() { canvas.width=canvas.height=body.width=body.height=core.width=core.height=wisps.width=wisps.height=1; },
   };
 }
 
@@ -140,32 +170,28 @@ function toHead(ctx: CanvasRenderingContext2D, frame: CometFrame) {
 }
 
 function paintFlow(ctx: CanvasRenderingContext2D, frame: CometFrame, seconds: number,
-  seeds: Float32Array, ion: CanvasGradient, dust: CanvasGradient, light: boolean) {
+  seeds: Float32Array, wisps: HTMLCanvasElement, light: boolean) {
   const r = frame.radius * frame.height, reach = frame.tail * frame.height;
   ctx.save();
   toHead(ctx,frame);
-  ctx.lineCap = 'round';
-  for (let i=0;i<9;i++) {
-    const dustLane = i%3===0, drift = (i/8-.5)*(dustLane?4.4:2.9);
-    ctx.strokeStyle = dustLane?dust:ion;
-    ctx.globalAlpha = .34+.30*Math.sin(i*2.4+seconds*.46)**2;
-    ctx.lineWidth = (dustLane?.82:1.11) + (i%4)*.27;
-    ctx.beginPath();
-    for (let k=0;k<=14;k++) {
-      const t=.042+k*.064;
-      const curl=.63*Math.sin(7.1*t-seconds*.67+i*.92)+.24*Math.sin(16.2*t-seconds*.97+i*1.8);
-      const cross=r*((dustLane?4:1.6)*t*t+(drift+curl)*Math.sqrt(t));
-      if (k===0) ctx.moveTo(-reach*t,cross);
-      else ctx.lineTo(-reach*t,cross);
-    }
-    ctx.stroke();
+  for (let i=0;i<(frame.compact?13:20);i++) {
+    const a=seeds[i*4], b=seeds[i*4+1], start=seeds[i*4+2];
+    const dust = i%3===0;
+    const age = (start+seconds*(dust?.115:.19))%1;
+    const t = .048+age*(.62+.32*b), spread = Math.sqrt(t);
+    const bend = dust ? 4*t*t-.55*Math.sin(3.6*t) : 1.27*t*t-.38*Math.sin(5*t);
+    const wave = (.48*Math.sin(t*12-seconds*.8+a*6) + (b-.5)*4.4)*spread;
+    const width = r*(.82 + spread*(1.8 + 2*a)), height = r*(.52 + spread*(dust?1.35:.87));
+    const cross = (bend+wave)*r;
+    ctx.globalAlpha = (.25+.33*b)*smoothUnit(Math.min(age/.13,(1-age)/.45));
+    ctx.drawImage(wisps,dust?48:0,0,48,48,-reach*t-width,cross-height,width*2,height*2);
   }
   ctx.fillStyle = light?'#7386ae':'#d4bbad';
   for (let i=0;i<(frame.compact?15:25);i++) {
     const a=seeds[i*4],b=seeds[i*4+1],p=(seeds[i*4+2]+seconds*(.14+a*.09))%1;
     const t = .042+p*(.37+.47*b), falloff = .28+.44*a;
-    const cross = r*(3.4*t*t+(b-.53)*4.1*Math.sqrt(t)+.31*Math.sin(t*14.9+a*8.3));
-    ctx.globalAlpha = falloff*Math.min(1,p/.13,(1-p)/.34);
+    const cross = r*(3.0*t*t+(b-.53)*4.3*Math.sqrt(t)+.42*Math.sin(t*12.2+a*8.3-p));
+    ctx.globalAlpha = falloff*smoothUnit(Math.min(p/.16,(1-p)/.38));
     ctx.beginPath();
     ctx.arc(-reach*t,cross,.46+b*.74,0,Math.PI*2);
     ctx.fill();

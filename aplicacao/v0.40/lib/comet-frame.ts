@@ -3,16 +3,25 @@ import { orbitalRandom } from './orbital-noise.ts';
 export const cometQuality = [.50, .66, .83, 1] as const;
 export const cometSeed = 0x26838727;
 export const maxCometParticles = 289;
+export const cometSky = {
+  farZ: 2.84, nearZ: 1.56, separation: .46,
+  speed: .026, speedDepth: .046, speedNear: .018,
+  drift: .44, driftDepth: .36,
+  spreadX: 3.28, spreadY: 3.02, edge: .14,
+} as const;
+
+export const cometVents = [[.39,.57],[.63,-.28]] as const;
 
 export function cometFrame(width: number, height: number, dpr: number, quality: number) {
   const compact = width <= 640;
+  const portrait = Math.max(0, Math.min(1,(1.02-width/height)/.34));
   const pixelBudget = compact ? 250_000 : 610_000;
   const resourceScale = Math.min(Math.max(1,dpr), 1.35, Math.sqrt(pixelBudget / (width * height)));
-  const angle = compact ? .48 : .255;
+  const angle = compact ? .38 + portrait*.085 : .255;
   return {
     width, height, compact, aspect: width / height,
     scale: Math.min(1.35,resourceScale * (cometQuality[quality] ?? cometQuality[0])),
-    head: [compact ? .75 : .732, compact ? .486 : .552] as const,
+    head: [compact ? .75 : .732, compact ? .50 - portrait*.014 : .552] as const,
     axis: [Math.cos(angle),Math.sin(angle)] as const,
     radius: Math.min(width * .056,height * .055,32) / height,
     tail: Math.min(width * .91,height * 1.44) / height,
