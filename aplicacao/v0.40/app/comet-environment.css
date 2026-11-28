@@ -1,0 +1,58 @@
+.orbital-chrome .main-wrap.comet-workspace {
+  --comet-scene-height: clamp(455px, 69svh, 710px);
+  --comet-open-space: clamp(155px, 22svh, 235px);
+  --comet-starlight: #496a992b;
+  --comet-scatter: #38486c34;
+}
+
+:root[data-mode='light'] .orbital-chrome .main-wrap.comet-workspace {
+  --comet-starlight: #90acd85e;
+  --comet-scatter: #bfbad94a;
+}
+
+:root .orbital-chrome .main-wrap.comet-workspace::before,
+:root .orbital-chrome .main-wrap.comet-workspace::after {
+  content: none;
+}
+
+.comet-environment {
+  position: absolute;
+  z-index: -1;
+  inset: var(--orbit-header) 0 auto;
+  height: var(--comet-scene-height);
+  pointer-events: none;
+  contain: strict;
+  background:
+    radial-gradient(ellipse at 76% 42%, var(--comet-starlight), transparent 58%),
+    radial-gradient(ellipse at 33% 55%, var(--comet-scatter), transparent 68%);
+  mask-image: linear-gradient(to bottom, transparent, #000 13%, #000 61%, transparent);
+}
+
+.comet-environment-canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.comet-workspace .orbital-workspace-heading {
+  margin-bottom: var(--comet-open-space);
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.comet-workspace .orbital-workspace-heading::before { content: none; }
+
+.comet-workspace .orbital-collection-sidebar {
+  background: linear-gradient(90deg, var(--workspace-paper), color-mix(in srgb, var(--workspace-paper) 48%, transparent));
+}
+
+@media (max-width: 640px) {
+  .orbital-chrome .main-wrap.comet-workspace {
+    --comet-scene-height: clamp(415px, 61svh, 545px);
+    --comet-open-space: clamp(116px, 15svh, 138px);
+  }
+  .comet-workspace .orbital-collection-sidebar { background: var(--workspace-paper); }
+}

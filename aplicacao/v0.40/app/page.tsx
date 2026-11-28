@@ -16,7 +16,7 @@ import { HomeDiceBackground } from './home-dice-background';
 import {PlatformHome,CharacterLibrary} from './platform-home';
 import {OrbitalHome} from './orbital-home';
 import {useSystemApproach} from './use-system-approach';
-import {OrbitalComet} from './orbital-comet';
+import {CometEnvironment} from './comet-environment';
 import {useOrbitalFirstSteps} from './use-orbital-first-steps';
 import type {FirstStepsZone} from '../lib/orbital-first-steps';
 import {WorkspaceHeading, WorkspaceTrail} from './orbital-workspace';
@@ -303,6 +303,7 @@ function PlatformApp(){
   const selectedContext=resolveSystemContext(rulebooks,contextId);
   const contextBook=profileGlobal?undefined:orbital?resolveSystemContext(rulebooks,activeRulebookId??editorSheet?.system?.id??null):selectedContext;
   const orbitalHome=page==='home'&&orbital;
+  const cometEnvironment=page==='pdfs'&&orbital;
   const destination=displayedRoute.page==='home'?displayedRoute.destination??null:null;
   const firstSteps=useOrbitalFirstSteps({
     user,
@@ -328,7 +329,8 @@ function PlatformApp(){
   const sheetActions=<><button className="button secondary" onClick={()=>importRef.current?.click()}><Upload size={16}/> Carregar ficha</button><button className="button primary" onClick={()=>openModal('new')}><Plus size={16}/> Criar ficha</button></>;
   return <>{!sessionReady&&<div className="session-restore-status" role="status">Preparando sua sessão…</div>}<div inert={!sessionReady} data-session-ready={sessionReady} data-interface={style} data-attention-cue={firstSteps.cue==='entry'||firstSteps.cue==='systems'?firstSteps.cue:undefined} data-context={contextBook?'system':'global'} data-system-id={contextBook?.id||undefined} className={'app-shell'+(hasIdentity?' has-system-identity':'')+(contextBook?' system-mode':' global-mode')+(orbital?' orbital-chrome':'')+(orbitalHome?' orbital-home-mode':'')}>
     <a className="skip-link" href="#main" onClick={event=>{event.preventDefault();mainRef.current?.focus();}}>Pular para o conteúdo</a>
-    <div className={'main-wrap'+(page==='home'?' is-home':page==='sheet'?' is-sheet':'')+(contextBook?.visuals?.areas.mainBackground?.assetId?' has-system-main-background':'')}>
+    <div className={'main-wrap'+(page==='home'?' is-home':page==='sheet'?' is-sheet':'')+(contextBook?.visuals?.areas.mainBackground?.assetId?' has-system-main-background':'')+(cometEnvironment?' comet-workspace':'')}>
+      {cometEnvironment&&<CometEnvironment light={appearance.value.mode==='light'}/>}
       {contextBook&&<SystemMainBackground book={contextBook} state={visualState}/>}
       {!orbital&&!contextBook?.visuals?.areas.mainBackground?.assetId&&<HomeDiceBackground/>}
       {page==='sheet'&&<div id="sheet-page-background" className="sheet-page-background" aria-hidden="true"/>}
@@ -370,7 +372,6 @@ function PlatformApp(){
         {orbital?<WorkspaceHeading area="pdfs" title="Biblioteca de PDFs" description="Organize manuais, aventuras e referências da sua mesa." actions={addPdfButton}/>:<>
           <div className="page-eyebrow">SEUS MATERIAIS DE JOGO</div><div className="page-title-row"><div><h1>Biblioteca de PDFs<span className="accent">.</span></h1><p>Manuais, referências e aventuras sempre à mão.</p></div>{addPdfButton}</div>
         </>}
-        {orbital&&<OrbitalComet journey={journey}/>}
         <div className={orbital?'orbital-pdf-layout':undefined}>
         {orbital?<aside className="orbital-collection-sidebar"><h2>Filtrar biblioteca</h2>{pdfSearch}{pdfCategories}</aside>:<><div className="library-toolbar">{pdfSearch}{pdfCount}</div>{pdfCategories}</>}
         <section className="pdf-results" aria-label="Documentos">

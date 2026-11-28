@@ -229,8 +229,8 @@ test('Catálogo técnico abre a ficha diretamente e PDFs e Agenda conservam os c
     await preferences({motionReduced:true});
     await clickButton(nav(ui.host),'PDFs');
     assert.equal(window.location.hash,'#pdfs');
-    assert.equal(ui.host.querySelector('.comet-scene').getAttribute('aria-hidden'),'true');
-    assert.equal(ui.host.querySelector('.comet-scene').dataset.running,'false');
+    assert.equal(ui.host.querySelector('.comet-environment').getAttribute('aria-hidden'),'true');
+    assert.equal(ui.host.querySelector('.comet-environment').dataset.cometMotion,'reduced');
     assert(ui.host.querySelector('[aria-label="Buscar PDFs"]'));
     await clickButton(nav(ui.host),'Início');
     await clickButton(ui.host.querySelector('.orbital-navigation'),'Agenda');
