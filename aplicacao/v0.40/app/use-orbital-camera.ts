@@ -34,7 +34,8 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
     if (!frame || !viewport || !layer) return;
     const pendingApproach = approachRef.current;
     const approach = pendingApproach?.bookId === system.id && view === 'exploration' ? pendingApproach : null;
-    const starLayers = Array.from(frame.querySelectorAll<HTMLElement>('[data-star-layer]'));
+    const starLayers = Array.from(frame.querySelectorAll<HTMLElement>('[data-star-layer]'),
+      element => ({element,transform:''}));
     const sky = frame.querySelector<HTMLElement>('.orbital-system-sky')!;
     const track = layer.querySelector('[data-moon-tracks]');
     const star = layer.querySelector<SVGGElement>('.orbital-map-star')!;
@@ -48,8 +49,9 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
     const nodes = Array.from(layer.querySelectorAll<SVGAElement>('[data-world-body]'), link => {
       const item = byId.get(link.dataset.worldBody!)!;
       const label = link.querySelector<SVGGElement>('[data-world-label]')!;
+      const lighting = link.querySelector<SVGGElement>('[data-globe-lighting]');
       const priority = link.dataset.labelPriority;
-      return {link,item,label, moon:'planetId' in item.body,length:Number(label.dataset.labelWidth),
+      return {link,item,label,lighting,lightAngle:undefined as number | undefined,moon:'planetId' in item.body,length:Number(label.dataset.labelWidth),
         priority,visible:undefined as boolean | undefined,labelVisible:undefined as boolean | undefined};
     });
     const priorities = new Map([['selected',0],['host',1],['local',2],['remote',3]]);
@@ -62,6 +64,7 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
     let left = 0, top = 0;
     let visible = true;
     let raf = 0, lastFrame = 0, lastPaint = 0;
+    let worldTransform = '';
     const arriving = () => !!approach?.active;
     let fadedForArrival = false;
     let flight: CameraMotion | null = previous.current !== null && !arriving() && view!=='reading' && !reduced.matches && frame.clientWidth && !document.hidden
@@ -138,18 +141,28 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
       const showStar = !parent || (!inLocalField(0,0,starRadius) && projectionFits(projectedStar));
       const starState = String(showStar);
       if (star.dataset.inFrame!==starState) star.dataset.inFrame = starState;
-      layer!.setAttribute('transform', `${position(origin.x,origin.y)} scale(${scale.toFixed(4)}) ${position(-pose.x,-pose.y)}`);
+      const transform = `${position(origin.x,origin.y)} scale(${scale.toFixed(4)}) ${position(-pose.x,-pose.y)}`;
+      if (transform!==worldTransform) {
+        layer!.setAttribute('transform',transform);
+        worldTransform = transform;
+      }
       if (track && parent) track.setAttribute('transform',position(parent.x,parent.y));
       starLayers.forEach((stars,i) => {
         const strength = i===0?.10:.29;
         const shiftX = bounded(-pose.x*scale*strength, width*.14);
         const shiftY = bounded(-pose.y*scale*strength, height*.14);
         const depth = incoming ? 1 + incoming.arrivalBearing * (i === 0 ? .16 : .36) : 1;
-        stars.style.transform = `translate3d(${shiftX.toFixed(1)}px,${shiftY.toFixed(1)}px,0)${depth === 1 ? '' : ` scale(${depth})`}`;
+        const transform = `translate3d(${shiftX.toFixed(1)}px,${shiftY.toFixed(1)}px,0)${depth === 1 ? '' : ` scale(${depth})`}`;
+        if (transform!==stars.transform) {
+          stars.element.style.transform = transform;
+          stars.transform = transform;
+        }
       });
 
       const disks = showStar ? [projectedStar] : [];
+      const occupied = [...disks];
       const visibleNodes = [];
+      const focused = document.activeElement;
       for (const node of nodes) {
         const {item,moon,link,priority} = node;
         const point = orbitPosition(item.orbit,moon ? lunarOrbit : solarOrbit,clock.current);
@@ -161,16 +174,27 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
         const disk = project(x,y,item.radius * growth * (item.body.appearance.rings ? 1.12 : 1));
         const footprint = project(x,y,item.footprint * growth);
         const remote = priority==='remote';
-        const inFrame = projectionFits(footprint) && (!remote || !inLocalField(x,y,item.footprint));
+        const essential = priority==='selected' || priority==='host' || focused===link;
+        // Differential periods can bring bodies together after a few minutes.
+        // Short occultations keep targets legible, with priority for the body being used.
+        const overlap = !essential && occupied.some(other =>
+          (other.x-footprint.x)**2 + (other.y-footprint.y)**2 < (other.radius+footprint.radius)**2);
+        const inFrame = projectionFits(footprint) && (!remote || !inLocalField(x,y,item.footprint)) && !overlap;
         if (node.visible!==inFrame) {
           node.visible=inFrame;
           link.dataset.inFrame=String(inFrame);
           link.setAttribute('tabindex',inFrame&&view!=='reading'?'0':'-1');
           if(inFrame)link.removeAttribute('aria-hidden');
-          else if(document.activeElement!==link)link.setAttribute('aria-hidden','true');
+          else if(focused!==link)link.setAttribute('aria-hidden','true');
         }
         if (inFrame) {
+          const lightAngle = 5 * Math.round(Math.atan2(y,x) * 36 / Math.PI);
+          if (node.lightAngle!==lightAngle) {
+            node.lightAngle=lightAngle;
+            node.lighting?.setAttribute('transform',`rotate(${lightAngle})`);
+          }
           disks.push(disk);
+          occupied.push(footprint);
           visibleNodes.push({node,disk,bodyScale});
         } else if (node.labelVisible) {
           node.labelVisible=false;

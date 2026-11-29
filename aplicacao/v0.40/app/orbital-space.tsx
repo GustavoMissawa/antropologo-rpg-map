@@ -24,17 +24,20 @@ export function CelestialGlobe({body, x, y, radius, detail = false}: {
   body: OrbitalPlanet | OrbitalMoon; x: number; y: number; radius: number; detail?: boolean;
 }) {
   const id = useId();
-  const {type, light, base, shade, tilt, rings, atmosphere, cratering, storm} = body.appearance;
+  const {type, light, base, shade, tilt, rings, atmosphere, cratering, storm, cloudCover} = body.appearance;
   const moon = 'planetId' in body;
-  const texture = useMemo(() => globeTexture(body.seed,type,moon,cratering,storm,detail),
-    [body.seed,type,moon,cratering,storm,detail]);
-  const tones = {light,base,shade};
+  const texture = useMemo(() => globeTexture(body.seed,type,moon,cratering,storm,detail,cloudCover),
+    [body.seed,type,moon,cratering,storm,detail,cloudCover]);
+  const accent = type==='oceanic' ? '#789882' : type==='volcanic' ? '#f88139'
+    : type==='icy' ? '#e6f7fa' : type==='gas-giant' ? '#df956a' : light;
+  const tones = {light,base,shade,accent,cloud:'#edf5fb'};
   const ringBands = useMemo(() => {
     if (!rings) return [];
     const random = orbitalRandom(body.seed ^ 0x17b92ce3);
-    return [128,143,159,174].map((length,i) => ({
-      x:length + random()*2.5, y:length*(.18 + .006*i) + random()*2.8,
-      width: (i === 2 ? 8 : 2.2) + (rings==='ice' ? 3.8 : 1.5)*random(),
+    const openness = .19 + .16 * random();
+    return [119,127,136,154,163,174].map((length,i) => ({
+      x:length + random()*2.8, y:length*openness + random()*2.3,
+      width: (i === 2 ? 8 : 2.4) + (rings==='ice' ? 4.1 : 1.9)*random(),
       ink:i % 2 === 0 ? (rings==='ice' ? '#d8e8eb' : base) : light,
       opacity:.47+.38*random(),
     }));
@@ -43,16 +46,18 @@ export function CelestialGlobe({body, x, y, radius, detail = false}: {
   return <g transform={`translate(${x} ${y}) scale(${radius / 100})`} data-globe-surface={type}>
     <defs>
       <clipPath id={id + '-disc'}><circle r="100"/></clipPath>
-      <radialGradient id={id + '-ground'} cx=".30" cy=".25" r=".88">
-        <stop stopColor={light}/>
-        <stop offset=".52" stopColor={base}/>
+      <radialGradient id={id + '-ground'} r=".54">
+        <stop stopColor={base}/>
+        <stop offset=".70" stopColor={base}/>
         <stop offset="1" stopColor={shade}/>
       </radialGradient>
-      <radialGradient id={id + '-limb'} cx=".27" cy=".24" r=".82">
-        <stop offset=".36" stopColor={shade} stopOpacity="0"/>
-        <stop offset=".77" stopColor={shade} stopOpacity=".38"/>
+      <linearGradient id={id + '-terminator'} gradientUnits="userSpaceOnUse" x1="-100" x2="100">
+        <stop stopColor={light} stopOpacity=".42"/>
+        <stop offset=".26" stopColor={light} stopOpacity=".16"/>
+        <stop offset=".53" stopColor={base} stopOpacity="0"/>
+        <stop offset=".73" stopColor={shade} stopOpacity=".60"/>
         <stop offset="1" stopColor={shade} stopOpacity=".94"/>
-      </radialGradient>
+      </linearGradient>
       {atmosphere!=='none'&&<radialGradient id={id+'-air'}>
         <stop offset=".81" stopColor={base} stopOpacity="0"/>
         <stop offset=".91" stopColor={light} stopOpacity={atmosphereOpacity}/>
@@ -67,13 +72,15 @@ export function CelestialGlobe({body, x, y, radius, detail = false}: {
     <circle r="100" fill={`url(#${id}-ground)`}/>
     <g clipPath={`url(#${id}-disc)`}>
       <g transform={`rotate(${tilt})`}>
-        {texture.map(({d,tone,opacity,width},i)=><path key={i} d={d} opacity={opacity}
+        {texture.map(({d,tone,opacity,width},i)=><path key={i} d={d} opacity={opacity} fillRule="evenodd"
           fill={width?'none':tones[tone]} stroke={width?tones[tone]:undefined} strokeWidth={width}
           strokeLinejoin="round" strokeLinecap="round"/>)}
       </g>
-      <circle r="100" fill={`url(#${id}-limb)`}/>
-      <path d="M-93 -29A97 97 0 0 1 36 -90" fill="none" stroke={light}
-        strokeWidth={atmosphere==='dense'?3.2:moon?2.7:1.5} strokeOpacity={atmosphere==='none'?.28:atmosphereOpacity}/>
+      <g data-globe-lighting="">
+        <circle r="100" fill={`url(#${id}-terminator)`}/>
+        <path d="M-68 69A97 97 0 0 1 -68 -69" fill="none" stroke={light}
+          strokeWidth={atmosphere==='dense'?3.2:moon?2.7:1.5} strokeOpacity={atmosphere==='none'?.28:atmosphereOpacity}/>
+      </g>
     </g>
     {!!ringBands.length&&<g transform={`rotate(${tilt})`} fill="none">
       {ringBands.map(band=><path key={band.x} d={`M-${band.x} 0A${band.x} ${band.y} 0 0 0 ${band.x} 0`}

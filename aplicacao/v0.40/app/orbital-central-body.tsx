@@ -30,21 +30,23 @@ export function OrbitalCentralBody({body, radius}: {body: OrbitalPrimary; radius
     const random = orbitalRandom(body.seed ^ 0x294be91f);
     const noise = createOrbitalNoise(body.seed ^ 0xb87143ac);
     const giant = archetype === 'red-giant';
-    const count = compact?5:giant?18:25;
-    let warm='',cool='';
+    const count = compact?11:giant?30:43;
+    let warm='',cool='',granules='';
     for (let i=0;i<count;i++) {
       const x=(random()-.5)*194,y=(random()-.5)*193;
-      const size= (giant ? 18 : 5) + random()*(giant ? 36 : 15);
+      const size = (giant ? 9 : 3) + random()*(giant ? 34 : 10);
       const patch=orbitalPatch(x,y,size,size*(.54+random()*.43),4+i*1.72,noise);
-      if (i%3===0) cool+=patch;
+      if (i%7===0) cool+=patch;
+      else if (i%2===0) granules+=patch;
       else warm+=patch;
     }
     return [
-      {d:warm,tone:'light' as const,opacity:giant?.38:compact?.31:.36},
-      {d:cool,tone:'shade' as const,opacity:giant?.32:compact?.23:.28},
+      {d:warm,tone:'light',opacity:giant?.36:compact?.37:.44},
+      {d:cool,tone:'shade',opacity:giant?.28:compact?.16:.25},
+      {d:granules,tone:'base',opacity:giant?.29:.24},
     ];
   },[body.seed,archetype,blackHole,compact]);
-  const tones = {light,base,shade};
+  const tones = {light,base,shade,accent:light,cloud:light};
 
   return <g transform={`scale(${radius/100})`} data-central-archetype={archetype}>
     <defs>
@@ -104,7 +106,7 @@ export function OrbitalCentralBody({body, radius}: {body: OrbitalPrimary; radius
       <circle r="100" fill={`url(#${id}-photosphere)`}/>
       <g clipPath={`url(#${id}-surface)`}>
         <g transform={`rotate(${axis})`}>
-          {texture.map(({d,tone,opacity,width},i)=><path key={i} d={d} opacity={opacity}
+          {texture.map(({d,tone,opacity,width},i)=><path key={i} d={d} opacity={opacity} fillRule={archetype==='brown-dwarf'?'evenodd':undefined}
             fill={width?'none':tones[tone]} stroke={width?tones[tone]:undefined} strokeWidth={width}/>)}
         </g>
         <circle r="98" stroke={light} strokeWidth={compact?4.5:2.3} strokeOpacity={compact?.65:.27} fill="none"/>

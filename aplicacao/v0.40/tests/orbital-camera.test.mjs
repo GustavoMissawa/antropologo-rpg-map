@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cameraAt, makeCameraMotion, overviewCamera, targetCamera } from '../lib/orbital-camera.ts';
 import { makeAB10Rulebook } from '../lib/model.ts';
-import { arrangeOrbitTracks, lunarOrbit, mapFrame, moonMapLimit, orbitPosition, placeMapLabel, planetMapLimit, solarOrbit, starMapRadius } from '../lib/orbital-layout.ts';
+import { arrangeOrbitTracks, lunarOrbit, mapFrame, moonMapLimit, orbitPosition, orbitTrack, placeMapLabel, planetMapLimit, solarOrbit, starMapRadius } from '../lib/orbital-layout.ts';
 import { createPlanetarySystem, visibleOrbitalBodies } from '../lib/orbital-system.ts';
 import { parsePlatformHash, platformHref } from '../lib/platform-navigation.ts';
 
@@ -27,7 +27,8 @@ test('Mapa, foco orbital e links legados de leitura têm rotas estáveis',()=>{
 
 test('Câmera chega ao planeta e às luas usando as posições dos mesmos corpos',()=>{
   const planet=system.topics.get('character').planet;
-  const parent=orbitPosition(planets.find(item=>item.body===planet).orbit,solarOrbit,0);
+  const track=planets.find(item=>item.body===planet).orbit;
+  const parent=orbitPosition(track,solarOrbit,0);
   const first=at('attributes'), second=at('skills');
   assert.equal(at('character').x,parent.x);
   assert.notDeepEqual(first,second);
@@ -38,7 +39,7 @@ test('Câmera chega ao planeta e às luas usando as posições dos mesmos corpos
   assert.deepEqual(cameraAt(travel,second,0,parent),first);
   assert.deepEqual(cameraAt(travel,second,1,parent),second);
   assert(Math.hypot(middle.x-parent.x,middle.y-parent.y)>12);
-  assert.notDeepEqual(orbitPosition(planet.orbit,solarOrbit,28),parent);
+  assert.notDeepEqual(orbitPosition(track,solarOrbit,28),parent);
 });
 
 test('Câmera distingue viagem próxima e distante e redireciona a partir do quadro atual',()=>{
@@ -54,7 +55,7 @@ test('Câmera distingue viagem próxima e distante e redireciona a partir do qua
   assert.equal(makeCameraMotion(system,undefined,undefined,overviewCamera,false),null);
 });
 
-test('O mapa distribui trilhas sem alterar os corpos e preserva folga nas duas famílias durante a rotação',()=>{
+test('O mapa mantém folga inicial e os corpos percorrem as respectivas elipses',()=>{
   const chapter=(id,children=[])=>({id,title:id,content:'',status:'draft',children});
   const chapters=Array.from({length:128},(_,i)=>chapter('cap-'+i,i?[]:Array.from({length:64},(_,j)=>chapter('lua-'+j))));
   for(let seed=0;seed<96;seed++){
@@ -69,17 +70,22 @@ test('O mapa distribui trilhas sem alterar os corpos e preserva folga nas duas f
     for(const [placed,plane,minTrack] of [[planets,solarOrbit,9],[moons,lunarOrbit,3]]){
       for(const [i,item] of placed.entries()){
         const minimum=plane===solarOrbit?starRadius:Math.max(...planets.map(p=>p.footprint));
-        assert(item.orbit.radius*plane.y-item.footprint>minimum);
+        assert(item.orbit.radius*(1-item.orbit.eccentricity)*plane.y-item.footprint>minimum);
         if(i)assert((item.orbit.radius-placed[i-1].orbit.radius)*plane.y>minTrack);
-        for(const time of [0,150,450,900]){
+        const track=orbitTrack(item.orbit,plane);
+        for(const time of [0,10,150,450,900]){
           const p=orbitPosition(item.orbit,plane,time);
-          for(const other of placed.slice(0,i)){
-            const q=orbitPosition(other.orbit,plane,time);
-            assert(Math.hypot(p.x-q.x,p.y-q.y)>item.footprint+other.footprint+4);
+          assert(Math.abs(((p.x-track.cx)/track.rx)**2+(p.y/track.ry)**2-1)<1e-10);
+          if (time<=10) {
+            for(const other of placed.slice(0,i)){
+              const q=orbitPosition(other.orbit,plane,time);
+              assert(Math.hypot(p.x-q.x,p.y-q.y)>item.footprint+other.footprint+4);
+            }
           }
         }
       }
     }
+    assert(planets[0].orbit.radiansPerSecond>=planets.at(-1).orbit.radiansPerSecond);
   }
 });
 
@@ -88,7 +94,7 @@ test('O foco em lua mantém o planeta e a órbita lunar dentro do enquadramento 
     const frame=mapFrame(width,width<400?350:580,100,65);
     const parent={x:204,y:-149};
     for(const angle of [0,Math.PI/2,Math.PI,Math.PI*1.5]){
-      const moon=orbitPosition({radius:.96,angle},lunarOrbit,0);
+      const moon=orbitPosition({radius:.96,angle,eccentricity:.038,radiansPerSecond:.014},lunarOrbit,0);
       const pose=targetCamera(parent,moon,true,frame);
       const scale=frame.scale*pose.zoom;
       for(const dx of [-150,0,150])for(const dy of [-112,0,112]){

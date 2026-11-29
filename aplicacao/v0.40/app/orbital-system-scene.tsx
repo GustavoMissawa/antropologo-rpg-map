@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, type MouseEvent, type RefObject } fro
 import { BookOpen, Orbit } from 'lucide-react';
 import type { Rulebook } from '../lib/model';
 import type { OrbitalView } from '../lib/orbital-camera';
-import { arrangeOrbitTracks, asteroidBelt, lunarOrbit, moonMapLimit, planetMapLimit, solarOrbit, starMapRadius, type MapBody } from '../lib/orbital-layout';
+import { arrangeOrbitTracks, asteroidBelt, lunarOrbit, moonMapLimit, orbitTrack, planetMapLimit, solarOrbit, starMapRadius, type MapBody } from '../lib/orbital-layout';
 import { platformHref } from '../lib/platform-navigation';
 import { createPlanetarySystem, visibleOrbitalBodies } from '../lib/orbital-system';
 import type { PlanetaryArchitecture, Surface } from '../lib/planetary-architecture';
@@ -25,6 +25,11 @@ const surfaceLabels: Record<Surface, string> = {
   icy: 'Gelado', 'gas-giant': 'Gigante gasoso', 'ice-giant': 'Gigante de gelo',
 };
 const formatQuantity = new Intl.NumberFormat('pt-BR', {maximumSignificantDigits: 3});
+const quantity = (value: number) => formatQuantity.format(value);
+const thermalLabel = (temperatureK: number | null) => temperatureK === null
+  ? 'Equilíbrio térmico sem estimativa' : `≈ ${Math.round(temperatureK)} K de equilíbrio`;
+const radiationLabels = {photosphere:'Fotosfera',cooling:'Emissão residual',
+  pulsed:'Emissão pulsada',magnetic:'Campo magnético intenso',accretion:'Disco de acreção'};
 
 const Globe = memo(CelestialGlobe);
 const Primary = memo(OrbitalCentralBody);
@@ -40,7 +45,7 @@ const Asteroids = memo(function Asteroids({belt}: {belt: NonNullable<ReturnType<
     const d = (n:number) => n.toFixed(1);
     paths[tone] += `M${d(x)} ${d(y-size)}l${d(size*.87)} ${d(size*.77)} ${d(-size*.52)} ${d(size*.85)} ${d(-size*1.08)} ${d(-size*.57)}Z`;
   }
-  const tones = ['#ab8a71','#b9a8ab','#827d84'];
+  const tones = belt.icy ? ['#99bcc1','#c0c6dc','#728d9d'] : ['#ab8a71','#b9a8ab','#827d84'];
   return <g className="orbital-asteroid-belt" data-asteroid-count={belt.particles.length} stroke="none" opacity=".69">
     {paths.map((d,i)=><path key={i} d={d} fill={tones[i]}/>)}
   </g>;
@@ -58,9 +63,12 @@ export function OrbitalSystemScene({book, topicId, approachRef, view, headingRef
   const topic = topicId === undefined ? undefined : system.topics.get(topicId);
   const planets = useMemo(() => arrangeOrbitTracks(visibleOrbitalBodies(system.planets,planetMapLimit,topic?.planet), 'solar'),[system,topic?.planet]);
   const moons = useMemo(() => arrangeOrbitTracks(visibleOrbitalBodies(topic?.planet.moons ?? [],moonMapLimit,topic?.moon), 'lunar'),[topic?.planet,topic?.moon]);
-  const belt = useMemo(() => topic ? null : asteroidBelt(system.star,planets),[topic,system.star,planets]);
+  const belt = useMemo(() => topic ? null : asteroidBelt(system.star,planets,system.planets),[topic,system,planets]);
   const centralLabel = centralProfiles[system.star.central.archetype].label;
+  const {luminositySolar,massSolar,radiation} = system.star.physics;
   const body = topic?.moon ?? topic?.planet;
+  const lunar = topic?.moon?.physics;
+  const planet = topic?.planet.physics;
   useOrbitalCamera({stage, svg, world, system, topic, topicId, planets, moons, view, approachRef});
 
   useEffect(() => {
@@ -123,7 +131,7 @@ export function OrbitalSystemScene({book, topicId, approachRef, view, headingRef
       tabIndex={view==='reading'?-1:0} onClick={event=>select(event,item.id)}>
       <title>{item.title}</title>
       <circle className="orbital-body-hit" r={r + (item.appearance.rings ? r * .38 : 3)} vectorEffect="non-scaling-stroke"/>
-      <Globe body={item} x={0} y={0} radius={r} detail={active}/>
+      <Globe body={item} x={0} y={0} radius={r} detail={active||host}/>
       <circle className="orbital-body-outline" r={r+4} vectorEffect="non-scaling-stroke"/>
       <g data-world-label data-label-width={title.length * 7.4} aria-hidden="true">
         <text textAnchor="middle" dominantBaseline="hanging">{title}</text>
@@ -131,7 +139,7 @@ export function OrbitalSystemScene({book, topicId, approachRef, view, headingRef
     </a>;
   };
 
-  return <section className="orbital-system-scene" aria-label="Sistema planetário" aria-hidden={view==='reading'||undefined}
+  return <section className="orbital-system-scene" aria-label="Sistema planetário em escala esquemática" aria-hidden={view==='reading'||undefined}
     inert={view==='reading'} data-scene-mode={view} data-has-local-orbits={moons.length>0} data-celestial-body={body?.id} data-architecture={system.architecture}
     data-planet-count={system.planets.length}
     data-moon-count={topic?.planet.moons.length ?? system.topics.size - system.planets.length}>
@@ -143,12 +151,12 @@ export function OrbitalSystemScene({book, topicId, approachRef, view, headingRef
       <svg ref={svg} className="orbital-world-svg" viewBox="0 0 980 560" role="group" aria-label="Corpos celestes">
         <g ref={world} transform="translate(490 291)">
           <g className="orbital-solar-tracks" aria-hidden="true">
-            {planets.map(({body,orbit})=><ellipse key={body.id} rx={orbit.radius*solarOrbit.x} ry={orbit.radius*solarOrbit.y}
+            {planets.map(({body,orbit})=><ellipse key={body.id} {...orbitTrack(orbit,solarOrbit)}
               data-current={body===topic?.planet} vectorEffect="non-scaling-stroke"/>)}
             {belt&&<Asteroids belt={belt}/>}
           </g>
           {topic && <g className="orbital-moon-tracks" data-moon-tracks={topic.planet.id} aria-hidden="true">
-            {moons.map(({body,orbit})=><ellipse key={body.id} rx={orbit.radius*lunarOrbit.x} ry={orbit.radius*lunarOrbit.y}
+            {moons.map(({body,orbit})=><ellipse key={body.id} {...orbitTrack(orbit,lunarOrbit)}
               data-current={body===topic.moon} vectorEffect="non-scaling-stroke"/>)}
           </g>}
           <g className="orbital-map-star" aria-hidden="true"><Primary body={system.star} radius={starMapRadius(system.star)}/></g>
@@ -162,11 +170,16 @@ export function OrbitalSystemScene({book, topicId, approachRef, view, headingRef
     <div className="orbital-system-caption">
       <div aria-live="polite">
         <h2 ref={headingRef} tabIndex={-1}>{body?.title ?? 'Mapa planetário'}</h2>
-        {topic?.moon && <p>{'Lua de '+topic.planet.title} · {Math.round(topic.moon.physics.temperatureK)} K</p>}
-        {topic&&!topic.moon&&<p>{surfaceLabels[topic.planet.physics.surface]} · {formatQuantity.format(topic.planet.physics.massEarth)}
-          {' '}<abbr title="massa da Terra">M⊕</abbr> · {formatQuantity.format(topic.planet.physics.distanceAU)}
-          {' '}<abbr title="unidade astronômica">UA</abbr> · {Math.round(topic.planet.physics.temperatureK)} K</p>}
+        {topic && lunar && <p>Lua de {topic.planet.title} · {surfaceLabels[lunar.surface]} · {lunar.periodDays === null
+          ? 'Órbita esquemática' : `Período de ≈ ${quantity(lunar.periodDays)} dias`} · {thermalLabel(lunar.temperatureK)}</p>}
+        {planet&&!lunar&&<p>{surfaceLabels[planet.surface]} · {quantity(planet.massEarth)}
+          {' '}<abbr title="massas terrestres estimadas">M⊕</abbr> · ≈ {quantity(planet.distanceAU)}
+          {' '}<abbr title="semieixo maior estimado, em unidades astronômicas">UA</abbr> · Período de ≈ {planet.periodYears < 1
+            ? `${quantity(planet.periodYears * 365.25)} dias` : `${quantity(planet.periodYears)} anos`} · {thermalLabel(planet.temperatureK)}</p>}
         {!topic&&<p>{centralLabel}{system.planets.length>0&&' · '+architectureNotes[system.architecture]}</p>}
+        {!topic&&<p>≈ {quantity(massSolar)} <abbr title="massas solares estimadas">M☉</abbr> · {luminositySolar === null
+          ? radiationLabels[radiation]
+          : <>≈ {quantity(luminositySolar)} <abbr title="luminosidades solares estimadas">L☉</abbr></>}</p>}
         {!topic && system.planets.length > planets.length && <p>{planets.length} de {system.planets.length} no mapa · todos no índice</p>}
         {topic && topic.planet.moons.length > moons.length && <p>{moons.length} de {topic.planet.moons.length} luas no mapa · todas no índice</p>}
         {!system.planets.length&&<p>Adicione um capítulo para criar o primeiro planeta.</p>}

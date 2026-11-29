@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeAB10Rulebook, makeRulebook } from '../lib/model.ts';
+import { astronomicalUnitKm, centralProfiles, earthMassesPerSun, earthRadiusKm } from '../lib/orbital-astronomy.ts';
 import { orbitalEntryRoute, parsePlatformHash, platformHref, routeForStyle, sectionRoute } from '../lib/platform-navigation.ts';
 import { createPlanetarySystem, planetaryLocation, planOrbitalFlight, visibleOrbitalBodies } from '../lib/orbital-system.ts';
 import { planetaryArchitectures } from '../lib/planetary-architecture.ts';
@@ -73,26 +74,51 @@ test('As quatro arquiteturas têm proporções equilibradas e tendências de mas
 });
 
 test('Propriedades estelares e planetárias coerentes geram sete superfícies, anéis e tempestades', () => {
-  const surfaces = new Set(), spectra = new Set(), rings = new Set();
+  const surfaces = new Set(), archetypes = new Set(), rings = new Set();
+  const inside = {bodies:0,giants:0}, outside = {bodies:0,giants:0};
   let hotGiant = false, storm = false;
-  for (let i=0; i<96; i++) {
-    const {star, planets} = createPlanetarySystem(sampleBook('physics-sample-' + i, 20));
-    const {massSolar, luminositySolar, spectrum} = star.physics;
-    spectra.add(spectrum);
-    assert.ok(close(luminositySolar, massSolar ** 3.6));
+  for (let i=0; i<240; i++) {
+    const {star, planets} = createPlanetarySystem(sampleBook('physics-sample-' + i, 48));
+    const {massSolar, radiusKm, temperatureK, luminositySolar, radiation, frostLineAU, orbitRangeAU} = star.physics;
+    const {archetype} = star.central;
+    const profile = centralProfiles[archetype];
+    archetypes.add(archetype);
+    assert.equal(radiation,profile.radiation);
+    assert.ok(massSolar>=profile.mass[0]&&massSolar<=profile.mass[1]);
+    if (profile.radiusSolar) assert.ok(radiusKm>=profile.radiusSolar[0]*695700&&radiusKm<=profile.radiusSolar[1]*695700);
+    else assert.ok(close(radiusKm,2.953*massSolar));
+    if (radiation==='photosphere'||radiation==='cooling') {
+      assert.ok(close(luminositySolar,(radiusKm/695700)**2*(temperatureK/5772)**4));
+      assert.ok(close(frostLineAU,2.7*Math.sqrt(luminositySolar)));
+    } else {
+      assert.equal(luminositySolar,null);
+      assert.equal(frostLineAU,null);
+    }
     for (const {physics:p, appearance} of planets) {
-      assert.ok(p.distanceAU >= .12 && p.distanceAU <= 22);
+      assert.ok(p.distanceAU >= orbitRangeAU[0] && p.distanceAU <= orbitRangeAU[1]);
+      assert.ok(p.eccentricity>=0&&p.eccentricity<.10);
+      assert.ok(p.distanceAU*(1-p.eccentricity)*astronomicalUnitKm>radiusKm);
+      assert.ok(close(p.periodYears**2,p.distanceAU**3/(massSolar+p.massEarth/earthMassesPerSun)));
+      assert.ok(close(p.hillRadiusAU,p.distanceAU*(1-p.eccentricity)*Math.cbrt(p.massEarth/(3*massSolar*earthMassesPerSun))));
       assert.ok(p.densityGcm3 > 0 && p.albedo >= 0 && p.albedo <= 1);
       assert.ok(close(p.massEarth, p.radiusEarth ** 3 * p.densityGcm3 / 5.514));
-      assert.ok(close(p.temperatureK, 278.3 * (luminositySolar * (1 - p.albedo)) ** .25 / Math.sqrt(p.distanceAU)));
+      if (luminositySolar!==null) {
+        assert.ok(close(p.insolationEarth,luminositySolar/p.distanceAU**2));
+        assert.ok(close(p.temperatureK,278.3*(p.insolationEarth*(1-p.albedo))**.25));
+      } else {
+        assert.equal(p.insolationEarth,null);
+        assert.equal(p.temperatureK,null);
+        assert.notEqual(p.surface,'oceanic');
+      }
       assert.equal(appearance.type, p.surface);
       assert.equal(appearance.rings, p.rings);
       assert.equal(appearance.storm, p.storm);
       assert.equal(appearance.cratering, p.cratering);
-      if (p.surface.endsWith('giant')) {
+      const giant = p.surface.endsWith('giant');
+      if (giant) {
         assert.equal(p.atmosphere, 'dense');
         assert.equal(p.cratering, 0);
-        if (p.distanceAU < .25 && p.surface === 'gas-giant') hotGiant = true;
+        if (p.temperatureK > 400 && p.surface === 'gas-giant') hotGiant = true;
       }
       if (p.storm) {
         assert.ok(p.surface.endsWith('giant'));
@@ -100,10 +126,15 @@ test('Propriedades estelares e planetárias coerentes geram sete superfícies, a
       }
       rings.add(p.rings);
       surfaces.add(p.surface);
+      if (frostLineAU!==null && p.massEarth>15 && p.massEarth<50) {
+        const group = p.distanceAU>1.35*frostLineAU ? outside : p.distanceAU<.70*frostLineAU ? inside : null;
+        if (group) { group.bodies++; group.giants+=Number(giant); }
+      }
     }
   }
   assert.equal(surfaces.size, 7);
-  assert.equal(spectra.size, 3);
+  assert.equal(archetypes.size, 9);
+  assert.ok(outside.giants/outside.bodies > inside.giants/inside.bodies + .12);
   assert.deepEqual(rings, new Set([null, 'ice', 'dust']));
   assert.ok(hotGiant && storm);
 });
@@ -155,10 +186,32 @@ test('Luas distantes e aninhadas conservam geometria, propriedades e acesso pelo
     assert.equal(moon.planetId,planet.id);
     assert.ok(moon.physics.massEarth < planet.physics.massEarth * .023);
     assert.ok(close(moon.physics.massEarth, moon.physics.radiusEarth ** 3 * moon.physics.densityGcm3 / 5.514));
-    assert.ok(moon.physics.distanceKm >= planet.physics.radiusEarth * 6371 * 3);
+    assert.ok(moon.physics.distanceKm >= planet.physics.radiusEarth * earthRadiusKm * 3);
+    assert.ok(moon.physics.distanceKm*(1+moon.physics.eccentricity)<=.40*planet.physics.hillRadiusAU*astronomicalUnitKm);
+    const systemMass=(planet.physics.massEarth+moon.physics.massEarth)/earthMassesPerSun;
+    assert.ok(close((moon.physics.periodDays/365.25)**2,(moon.physics.distanceKm/astronomicalUnitKm)**3/systemMass));
   }
   const edited = createPlanetarySystem({...book, chapters:[{...book.chapters[0],children:branch.slice().reverse()}]});
   for (const moon of moons) assert.deepEqual(edited.topics.get(moon.id).moon,moon);
+});
+
+test('O índice mantém luas com órbita só esquemática quando Roche e Hill não deixam espaço', () => {
+  let found = 0;
+  for (let i=0; i<140; i++) {
+    const drafts=sampleBook('physics-sample-'+i,24);
+    drafts.chapters.forEach((item,j)=>item.children=[chapter('lua-'+j,[chapter('seção-'+j)])]);
+    const scene=createPlanetarySystem(drafts);
+    for (const planet of scene.planets) {
+      for (const moon of planet.moons) {
+        if (moon.physics.distanceKm!==null) continue;
+        found++;
+        assert.equal(moon.physics.periodDays,null);
+        assert.equal(scene.topics.get(moon.id).moon,moon);
+        assert.equal(scene.topics.get(moon.id).planet.id,planet.id);
+      }
+    }
+  }
+  assert.ok(found>0);
 });
 
 test('Viagem adapta a trajetória à posição e aos vínculos dos destinos', () => {

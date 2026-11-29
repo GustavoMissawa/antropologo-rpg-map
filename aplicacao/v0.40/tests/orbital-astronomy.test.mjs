@@ -45,10 +45,10 @@ test('Os cinturões usam a folga real entre silhuetas e surgem em mapas grandes 
     for(let i=0;i<80;i++){
       const scene=createPlanetarySystem(book('belt-'+i,count));
       const planets=arrangeOrbitTracks(visibleOrbitalBodies(scene.planets,planetMapLimit),'solar');
-      const belt=asteroidBelt(scene.star,planets);
+      const belt=asteroidBelt(scene.star,planets,scene.planets);
       if(!belt)continue;
       counts[count]++;
-      assert.deepEqual(belt,asteroidBelt(scene.star,planets));
+      assert.deepEqual(belt,asteroidBelt(scene.star,planets,scene.planets));
       assert(belt.inner*solarOrbit.y>starMapRadius(scene.star));
       assert(belt.particles.length>40&&belt.particles.length<120);
       const sectors=new Array(8).fill(0);
@@ -57,7 +57,10 @@ test('Os cinturões usam a folga real entre silhuetas e surgem em mapas grandes 
         const distance=Math.hypot(x/solarOrbit.x,y/solarOrbit.y);
         sectors[Math.min(7,Math.floor((angle+Math.PI)/Math.PI*4))]++;
         assert(distance>belt.inner&&distance<belt.outer);
-        for(const p of planets) assert(Math.abs(distance-p.orbit.radius)*solarOrbit.y>p.footprint+size);
+        for(const p of planets) assert((Math.abs(distance-p.orbit.radius)-p.orbit.eccentricity*p.orbit.radius)*solarOrbit.y>p.footprint+size);
+      }
+      for(const {physics:p} of scene.planets) {
+        assert.ok(Math.abs(belt.distanceAU-p.distanceAU)>p.eccentricity*p.distanceAU+Math.max(.018*p.distanceAU,1.25*p.hillRadiusAU));
       }
       assert(Math.max(...sectors)>Math.min(...sectors));
     }

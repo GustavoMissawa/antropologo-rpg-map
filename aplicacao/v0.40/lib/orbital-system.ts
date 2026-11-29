@@ -1,10 +1,10 @@
 import type { Rule, Rulebook } from './model.ts';
 import { orbitalRandom, orbitalSeed } from './orbital-noise.ts';
-import { centralProfiles, describeCentralObject, type CentralObject } from './orbital-astronomy.ts';
+import { centralProfiles, describeCentralObject, estimateStar, type CentralObject, type StellarProperties } from './orbital-astronomy.ts';
 import {
-  createMassProfile, estimateMoon, estimatePlanet, estimateStar, planetOrbitBounds,
+  createMassProfile, estimateMoon, estimatePlanet, planetOrbitBounds,
   type Atmosphere, type LunarProperties, type PlanetaryArchitecture, type PlanetaryProperties,
-  type Rings, type StellarProperties, type Surface,
+  type Rings, type Surface,
 } from './planetary-architecture.ts';
 
 const fullTurn = Math.PI * 2;
@@ -21,6 +21,7 @@ export type CelestialAppearance<T extends 'star' | Surface = 'star' | Surface> =
   tilt: number;
   rings: Rings;
   atmosphere: Atmosphere;
+  cloudCover: number;
   cratering: number;
   storm: boolean;
 };
@@ -88,14 +89,14 @@ export function celestialSeed(...ids: string[]): number {
 
 function describeGlobe(physics: PlanetaryProperties | LunarProperties, seed: number): CelestialAppearance<Surface> {
   const random = orbitalRandom(seed);
-  const {surface, radiusEarth, atmosphere, cratering} = physics;
+  const {surface, radiusEarth, atmosphere, cratering, cloudCover} = physics;
   const colors = surfaceColors[surface];
   const [light, base, shade] = colors[Math.floor(random() * colors.length)];
   const isPlanet = 'rings' in physics;
   // Compress physical sizes to keep small destinations readable and giant planets in view.
   const size = isPlanet ? .46 + .24 * Math.log1p(radiusEarth) : .19 + .31 * Math.sqrt(radiusEarth);
   return {
-    type: surface, light, base, shade, size, atmosphere, cratering,
+    type: surface, light, base, shade, size, atmosphere, cratering, cloudCover,
     tilt: 58 * random() - 29, rings: isPlanet ? physics.rings : null, storm: isPlanet && physics.storm,
   };
 }
@@ -114,14 +115,14 @@ export function pointOnOrbit(orbit: CelestialOrbit): SpacePoint {
 export function createPlanetarySystem(book: Pick<Rulebook, 'id' | 'name' | 'chapters'>): PlanetarySystem {
   const massProfile = createMassProfile(celestialSeed(book.id, 'architecture-1'));
   const starSeed = celestialSeed(book.id, 'star');
-  const stellar = estimateStar(celestialSeed(book.id, 'stellar-physics'));
   const central = describeCentralObject(starSeed);
+  const stellar = estimateStar(central,celestialSeed(book.id, 'stellar-physics'));
   const [light, base, shade] = centralProfiles[central.archetype].colors;
   const star: OrbitalPrimary = {
     id: book.id, title: book.name, seed: starSeed, physics: stellar, central,
     appearance: {
-      type: 'star', light, base, shade, size: 1.02 + .43 * stellar.massSolar, tilt: -12,
-      rings: null, atmosphere: 'none', cratering: 0, storm: false,
+      type: 'star', light, base, shade, size: central.mapRadius / 54, tilt: -12,
+      rings: null, atmosphere: 'none', cloudCover: 0, cratering: 0, storm: false,
     },
   };
   const topics = new Map<string, OrbitalTopic>();
@@ -139,7 +140,7 @@ export function createPlanetarySystem(book: Pick<Rulebook, 'id' | 'name' | 'chap
       for (const child of children) {
         const seed = celestialSeed(book.id, 'moon', child.id);
         const orbit = makeOrbit(seed, .32, .96);
-        const lunar = estimateMoon(physics, stellar, orbit.radius, celestialSeed(book.id, 'moon-physics', child.id));
+        const lunar = estimateMoon(physics,orbit.radius,celestialSeed(book.id, 'moon-physics', child.id));
         const moon: OrbitalMoon = {
           id: child.id, title: child.title, seed, planetId: planet.id, orbit, physics: lunar,
           appearance: describeGlobe(lunar, seed),
