@@ -60,7 +60,6 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
     let compact = width < 610;
     let framing = mapFrame(width,height,85,46);
     let left = 0, top = 0;
-    let lastArrivalAim = {x: 0, y: 0};
     let visible = true;
     let raf = 0, lastFrame = 0, lastPaint = 0;
     const arriving = () => !!approach?.active;
@@ -97,9 +96,10 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
       if (incoming) {
         const zoom = incoming.arrivalZoom;
         const scale = framing.scale * zoom;
+        const focus = approach?.focus;
         camera.current = {
-          x: width * (compact ? .025 : .072) * incoming.arrivalBearing / scale,
-          y: height * .19 * incoming.arrivalBearing / scale,
+          x: focus ? (left + framing.center.x - focus.x) / scale : 0,
+          y: focus ? (top + framing.center.y - window.scrollY - focus.y) / scale : 0,
           zoom,
         };
         sky.style.opacity = String(incoming.arrivalSky);
@@ -190,7 +190,6 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
         labels.push(label);
         node.label.setAttribute('transform',`${position((label.x-disk.x)/bodyScale,(label.y-disk.y)/bodyScale)} scale(${(1/bodyScale).toFixed(4)})`);
       }
-      if (approach?.active) lastArrivalAim = {x: left + projectedStar.x, y: top + projectedStar.y};
     }
 
     const playing = () => !arriving()&&view!=='reading'&&!reduced.matches&&!document.hidden&&visible&&!!frame.clientWidth;
@@ -220,12 +219,10 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
     }
     function resize() { measure(); refresh(); }
     if (approach) {
+      approach.landingPoint = () => ({x: left + framing.center.x, y: top + framing.center.y - window.scrollY});
       approach.paintSystem = (seconds) => {
-        const scrollTop = window.scrollY;
         if (!reduced.matches) clock.current += seconds;
-        // Until the destination becomes visible, its bearing is constant.
-        if (approach.frame.arrivalStar > 0) paint(performance.now());
-        return {x: lastArrivalAim.x, y: lastArrivalAim.y - scrollTop};
+        paint(performance.now());
       };
       approach.resumeSystem = refresh;
     }
@@ -251,6 +248,7 @@ export function useOrbitalCamera({stage, svg, world, system, topic, topicId, pla
       delete frame.dataset.celestialMotion;
       if (approach) {
         delete approach.paintSystem;
+        delete approach.landingPoint;
         delete approach.resumeSystem;
       }
       if (fadedForArrival) [sky, star, bodies, solarTracks, ...nodes.map(node => node.label)]

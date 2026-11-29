@@ -10,7 +10,7 @@
   overflow: clip;
 }
 .orbital-home-departure { position: absolute; }
-.orbital-home-departure :is(.orbital-starfield,.orbital-nebulae,.orbital-rail,.orbital-workspace) { transition: none; }
+.orbital-home-departure :is(.orbital-scene,.orbital-starfield,.orbital-nebulae,.orbital-rail,.orbital-workspace) { transition: none; }
 .orbital-flight-sky,.orbital-flight-haze,.orbital-flight-stars {
   position: absolute;
   inset: 0;
@@ -27,6 +27,17 @@
   width: 100%;
   height: 100%;
   color: color-mix(in srgb, var(--orbit-ink) 82%, var(--orbit-control-bright));
+}
+.orbital-flight-beacon {
+  position: absolute;
+  top: -15px;
+  left: -15px;
+  width: 30px;
+  aspect-ratio: 1;
+  opacity: 0;
+  background: radial-gradient(circle, #fff 0 1.7px, #e9f5ffdf 2.3px, #b9d7f88a 3.7px,
+    #aed5ff3b 6px, #acd5ff16 10px, transparent 15px);
+  filter: drop-shadow(0 1px 1px #182330a3);
 }
 .orbital-flight-skip {
   position: absolute;

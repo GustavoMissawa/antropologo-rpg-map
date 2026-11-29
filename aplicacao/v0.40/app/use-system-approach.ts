@@ -2,9 +2,9 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { OrbitalDestination } from '../lib/orbital-navigation';
-import { orbitalSeed, smoothUnit } from '../lib/orbital-noise';
+import { orbitalSeed } from '../lib/orbital-noise';
 import type { PlatformRoute } from '../lib/platform-navigation';
-import { systemApproachAt, systemApproachDuration, type SystemApproach } from '../lib/system-approach';
+import { approachFocus, departureOffset, systemApproachAt, systemApproachDuration, systemDestination, type SystemApproach } from '../lib/system-approach';
 import { flightStars } from './orbital-flight-stars';
 
 type Departure = {
@@ -12,6 +12,7 @@ type Departure = {
   destination?: OrbitalDestination;
   bounds: {left: number; top: number; width: number; height: number};
   disk: DOMRect;
+  sceneTransform: string;
   scrollY: number;
   reduced: boolean;
 };
@@ -49,7 +50,8 @@ export function useSystemApproach(orbital: boolean) {
     const approach: SystemApproach = {bookId: to.bookId, active: true, frame: systemApproachAt(0, reduced)};
     systemApproach.current = approach;
     setDeparture({approach, destination: from.destination, bounds: {left, top, width, height},
-      disk: art.getBoundingClientRect(), scrollY: window.scrollY, reduced});
+      disk: art.getBoundingClientRect(), sceneTransform: getComputedStyle(art.parentElement!).transform,
+      scrollY: window.scrollY, reduced});
   }, []);
 
   useLayoutEffect(() => {
@@ -70,7 +72,10 @@ export function useSystemApproach(orbital: boolean) {
     const sky = layer.querySelector<HTMLElement>('.orbital-flight-sky')!;
     const haze = layer.querySelector<HTMLElement>('.orbital-flight-haze');
     const canvas = layer.querySelector<HTMLCanvasElement>('canvas.orbital-flight-stars');
+    const beacon = layer.querySelector<HTMLElement>('.orbital-flight-beacon');
     const art = home.querySelector<HTMLElement>('.orbital-art')!;
+    const scene = art.parentElement!;
+    const previousSceneTransform = scene.style.transform;
     const destination = layer.parentElement?.querySelector<HTMLElement>('.rules-orbital');
     const incoming = [...(destination?.querySelectorAll<HTMLElement>(afterApproach) ?? [])];
     const focusTarget = destination?.querySelector<HTMLElement>('.orbital-system-caption h2');
@@ -78,11 +83,17 @@ export function useSystemApproach(orbital: boolean) {
     const motion = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)');
     const drawStars = canvas && width && height ?
       flightStars(canvas, orbitalSeed(Number(art.dataset.diskSeed) || 1), width, height) : undefined;
-    const origin = {
-      x: Math.max(width * .18, Math.min(width * .78, disk.left + disk.width * .61)),
-      y: Math.max(height * .25, Math.min(height * .75, disk.top + disk.height * .43)),
-    };
-    const sweep = Math.max(Math.min(width, height) * .78, disk.width * .98);
+    // Keep the source snapshot in the same projection it had at the click.
+    scene.style.transform = departure.sceneTransform;
+    const viewport = destination?.querySelector('.orbital-system-viewport')?.getBoundingClientRect();
+    if (!reduced && height && viewport && viewport.top + viewport.height * .55 > height - 36) {
+      window.scrollBy({top: viewport.top + viewport.height * .55 - height * .70, behavior: 'instant'});
+    }
+    const address = systemDestination(approach.bookId);
+    const center = {x: disk.left + disk.width * .5, y: disk.top + disk.height * .5};
+    const origin = {x: disk.left + disk.width * address.x, y: disk.top + disk.height * address.y};
+    const landing = approach.landingPoint?.() ?? origin;
+    const focusAt = (frame: SystemApproach['frame']) => approachFocus(origin, landing, frame.departureSweep);
     const path = Array.from({length: 51}, (_, i) => ({
       offset: i / 50, frame: systemApproachAt(i / 50, reduced),
     }));
@@ -101,10 +112,17 @@ export function useSystemApproach(orbital: boolean) {
       const base = originalTransform(art);
       const sceneScale = disk.width / art.offsetWidth || 1;
       animate(art, frame => {
-        const shift = frame.departureSweep / sceneScale;
+        const offset = departureOffset(origin, center, focusAt(frame), frame.departureZoom);
         return {
-          transform: `${translate(-sweep * shift, height * .26 * shift)} ${base} rotate(${-6 * frame.departureSweep}deg) scale(${frame.departureZoom})`,
+          transform: `${translate(offset.x / sceneScale, offset.y / sceneScale)} ${base} scale(${frame.departureZoom})`,
           opacity: frame.departureDisk,
+        };
+      });
+      if (beacon) animate(beacon, frame => {
+        const focus = focusAt(frame);
+        return {
+          transform: `${translate(focus.x, focus.y)} scale(${Math.min(2.1, frame.departureZoom ** .64)})`,
+          opacity: frame.beacon,
         };
       });
       home.querySelectorAll<Visual>(beforeApproach).forEach(element => {
@@ -139,13 +157,14 @@ export function useSystemApproach(orbital: boolean) {
     function paint(progress: number, seconds: number) {
       const frame = systemApproachAt(progress, reduced);
       approach.frame = frame;
-      const aim = approach.paintSystem?.(seconds) ?? origin;
+      const focus = focusAt(frame);
+      approach.focus = reduced ? undefined : focus;
+      if (frame.arrivalStar > 0) approach.paintSystem?.(seconds);
       if (!reduced && !diskPaused && progress >= .15) {
         art.dataset.flightPaused = 'true';
         diskPaused = true;
       }
-      const turn = smoothUnit((progress - .17) / .30);
-      drawStars?.(frame, {x: origin.x + (aim.x - origin.x) * turn, y: origin.y + (aim.y - origin.y) * turn}, simple);
+      drawStars?.(frame, focus, simple);
     }
 
     const finish = () => {
@@ -209,11 +228,6 @@ export function useSystemApproach(orbital: boolean) {
         finish();
       }
     };
-    // On extremely short viewports or with lengthy book descriptions, land where the star can be seen.
-    const viewport = destination?.querySelector('.orbital-system-viewport')?.getBoundingClientRect();
-    if (!reduced && height && viewport && viewport.top + viewport.height * .55 > height - 36) {
-      window.scrollBy({top: viewport.top + viewport.height * .55 - height * .70, behavior: 'instant'});
-    }
     if (!reduced) skip?.focus({preventScroll: true});
     paint(0, 0);
     finishRef.current = finish;
@@ -234,6 +248,7 @@ export function useSystemApproach(orbital: boolean) {
       motion.removeEventListener('change', syncMotion);
       window.removeEventListener('resize', stopOnResize);
       delete art.dataset.flightPaused;
+      scene.style.transform = previousSceneTransform;
       animations.forEach(animation => animation.cancel());
     };
   }, [orbital, departure]);

@@ -361,6 +361,7 @@ function PlatformApp(){
         {departure&&!departure.reduced&&<>
           <div className="orbital-flight-haze" aria-hidden="true"/>
           <canvas className="orbital-flight-stars" aria-hidden="true"/>
+          <div className="orbital-flight-beacon" aria-hidden="true"/>
           <button ref={skipRef} className="orbital-flight-skip" type="button" aria-keyshortcuts="Escape" onClick={skipApproach}>Pular viagem</button>
         </>}
       </div>}

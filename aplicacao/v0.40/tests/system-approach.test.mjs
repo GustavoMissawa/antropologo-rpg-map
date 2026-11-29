@@ -1,6 +1,38 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { systemApproachAt, systemApproachDuration } from '../lib/system-approach.ts';
+import { approachFocus, departureOffset, systemApproachAt, systemApproachDuration, systemDestination } from '../lib/system-approach.ts';
+
+test('Cada sistema tem um endereço estável sobre o arco livre do disco', () => {
+  const ab10 = systemDestination('ab10');
+  assert.deepEqual(ab10,systemDestination('ab10'));
+  assert.notDeepEqual(ab10,systemDestination('outro-sistema'));
+  const tilt = 37 * Math.PI / 180;
+  for (let index=0;index<100;index++) {
+    const {x,y} = systemDestination('livro-'+index);
+    const horizontal = (x-.5)*Math.cos(tilt)+(y-.5)*Math.sin(tilt);
+    const vertical = ((y-.5)*Math.cos(tilt)-(x-.5)*Math.sin(tilt))/.74;
+    const radius = Math.hypot(horizontal,vertical)/.481;
+    assert(radius>=.61&&radius<=.80);
+    assert(y>.65&&y<.86);
+  }
+});
+
+test('O ponto projetado conduz o zoom, a transferência e a chegada sem mudar de direção', () => {
+  const source = {x:108,y:220}, center = {x:218,y:302}, destination = {x:297,y:462};
+  let previous = source;
+  for (let i=0;i<=100;i++) {
+    const frame = systemApproachAt(i/100);
+    const focus = approachFocus(source,destination,frame.departureSweep);
+    const offset = departureOffset(source,center,focus,frame.departureZoom);
+    for (const axis of ['x','y']) {
+      assert(Math.abs(center[axis]+(source[axis]-center[axis])*frame.departureZoom+offset[axis]-focus[axis])<1e-9);
+      assert(focus[axis]>=previous[axis]);
+    }
+    if (frame.beacon<.4) assert(frame.arrivalStar>.8);
+    previous = focus;
+  }
+  assert.deepEqual(previous,destination);
+});
 
 test('A viagem acelera, cobre distância e desacelera até a projeção de repouso', () => {
   const start = systemApproachAt(0);
