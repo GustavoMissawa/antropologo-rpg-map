@@ -170,13 +170,13 @@ export function OrbitalArt({slowDie, cruising, activation, onDiskFrame, boostDis
       },
     };
     let cancelFlow: (() => void) | undefined;
+    let volume = false;
     const onPaint = (painted: boolean) => {
       cancelFlow?.();
       element.dataset.painted = String(painted);
-      cancelFlow = startOrbitalFlow(element, lightCanvas, dustCanvas, flowCanvas, clock, onDiskFrame, criticalFlow);
+      cancelFlow = startOrbitalFlow(element, lightCanvas, dustCanvas, flowCanvas, clock, volume ? undefined : onDiskFrame, criticalFlow);
     };
     let cancelTextures = () => {};
-    let volume = false;
     function syncDisk() {
       cancelTextures();
       volume = !!stage?.hasAttribute('data-galaxy-renderer');

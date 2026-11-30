@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chooseOrbitalAnchor, orbitalAnchorAngle, orbitalConnection} from '../lib/orbital-connection.ts';
 import {createOrbitalDisk, orbitalDensity} from '../lib/orbital-disk.ts';
-import {ORBITAL_DISK_SCALE, orbitalFlowBand, orbitalFlowPose} from '../lib/orbital-flow.ts';
+import {diskFront, diskPoint, diskRight, galacticCamera, projectWorld} from '../lib/galactic-flight.ts';
+import {galaxyVertex} from '../app/galaxy-shaders.ts';
+import {advanceOrbitalFlow, EXPANDED_ORBITAL_SPEED, ORBITAL_DISK_SCALE, orbitalFlowBand, orbitalFlowPose} from '../lib/orbital-flow.ts';
 
 const center = {x: 435, y: 435};
 const targets = [{x: 660, y: 162}, {x: 785, y: 330}, {x: 785, y: 535}, {x: 655, y: 705}];
@@ -120,4 +122,74 @@ test('A estrela percorre toda a faixa do Canvas sem perder a ponta do fio', () =
     assert.notEqual(orbitalConnection(center, target, 870, 5, anchor, 0).path, first.path);
     assert.deepEqual(coordinates(changed.path).slice(-2), [targets[0].x, targets[0].y]);
   }
+});
+
+test('O fio acompanha a rotação positiva do disco 3D e a velocidade de cada raio', () => {
+  const rotation = galaxyVertex.match(/uTime\*\(([\d.]+)\+([\d.]+)\/\(([\d.]+)\+dot\(plane,plane\)\)\)/);
+  assert.ok(rotation, 'lei de rotação do shader WebGL2');
+  assert.match(galaxyVertex, /mat2\(cos\(angle\),sin\(angle\),-sin\(angle\),cos\(angle\)\)\*plane/);
+  const [, base, shear, core] = rotation.map(Number);
+  const radiansPerSecond = radius => base + shear / (core + radius ** 2);
+  const compactCenter = {x: 195, y: 300};
+  for (const {center: sceneCenter, width, nodes} of [
+    {center, width: 870, nodes: targets},
+    {center: compactCenter, width: 390, nodes: [60, 150, 240, 330].map(x => ({x, y: 560}))},
+  ]) {
+    const camera = galacticCamera({
+      left: sceneCenter.x - width / 2, top: sceneCenter.y - width / 2, width, height: width,
+    }, [0, 0, 0], sceneCenter, 0);
+    let previousVelocity = Infinity;
+    for (const band of [6, 7]) {
+      const target = nodes[band - 6];
+      const radius = orbitalFlowBand(band).radius;
+      const worldRadius = 2 * ORBITAL_DISK_SCALE * radius;
+      const anchor = {angle: .7, radius, band, density: .6};
+      const velocity = radiansPerSecond(worldRadius);
+      assert.ok(velocity > 0 && velocity < previousVelocity);
+      previousVelocity = velocity;
+      const initial = diskPoint(worldRadius * Math.cos(anchor.angle), worldRadius * Math.sin(anchor.angle), 0);
+      const a = initial.reduce((sum, value, i) => sum + value * diskRight[i], 0);
+      const b = initial.reduce((sum, value, i) => sum + value * diskFront[i], 0);
+      for (const seconds of [0, 1, 15, 90, 170, 360]) {
+        const angle = seconds * velocity;
+        const rotated = diskPoint(a * Math.cos(angle) - b * Math.sin(angle), a * Math.sin(angle) + b * Math.cos(angle), 0);
+        const expected = projectWorld(camera, rotated);
+        const {origin, path} = orbitalConnection(sceneCenter, target, width, 2, anchor, seconds, true);
+        assert.ok(Math.hypot(origin.x - expected.x, origin.y - expected.y) < 1e-8);
+        assert.deepEqual(coordinates(path).slice(0, 2), [origin.x, origin.y]);
+        assert.deepEqual(coordinates(path).slice(-2), [target.x, target.y]);
+      }
+    }
+    const {anchors} = createOrbitalDisk('spiral', 34817592);
+    for (const target of nodes) {
+      const choices = new Set([.1, .3, .6, .9].map(draw =>
+        chooseOrbitalAnchor(anchors, sceneCenter, target, width, 20, () => draw, true)));
+      assert.ok(choices.size > 1 && [...choices].every(anchor => anchors.includes(anchor)));
+    }
+  }
+});
+
+test('O marcador 3D desacelera, para e retoma pela mesma fase do disco', () => {
+  const anchor = {angle: 1, radius: orbitalFlowBand(6).radius, band: 6, density: .6};
+  const clock = {seconds: 8, speed: 1};
+  const read = () => orbitalConnection(center, targets[2], 870, 7, anchor, clock.seconds, true).origin;
+  const step = speed => {
+    const previous = read();
+    advanceOrbitalFlow(clock, .016, speed);
+    const current = read();
+    return Math.hypot(current.x - previous.x, current.y - previous.y);
+  };
+  const moving = step(1);
+  const firstBraking = step(0);
+  const secondBraking = step(0);
+  assert.ok(moving > firstBraking && firstBraking > secondBraking && secondBraking > 0);
+  for (let i = 0; i < 140; i++) step(0);
+  const stopped = read();
+  assert.equal(clock.speed, 0);
+  assert.equal(step(0), 0);
+  assert.deepEqual(read(), stopped);
+  const firstResuming = step(EXPANDED_ORBITAL_SPEED);
+  const secondResuming = step(EXPANDED_ORBITAL_SPEED);
+  assert.ok(secondResuming > firstResuming && firstResuming > 0 && secondResuming < moving);
+  assert.ok(Math.hypot(read().x - stopped.x, read().y - stopped.y) < .1);
 });

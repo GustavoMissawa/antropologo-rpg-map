@@ -1,4 +1,4 @@
-import { cameraEye, diskFront, diskRight, projectWorld, ramp, type GalacticCamera } from '../lib/galactic-flight.ts';
+import { cameraEye, diskFront, diskRight, galacticDiskAngle, projectWorld, ramp, type GalacticCamera } from '../lib/galactic-flight.ts';
 import { galaxyColors, galaxyTiers, particleStride, type GalaxyGeometry, type GalaxyRegion } from '../lib/galactic-space.ts';
 import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
 import { galaxyFragment, galaxyVertex } from './galaxy-shaders.ts';
@@ -318,7 +318,7 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
         let x = points[i], y = points[i + 1], z = points[i + 2];
         if (disk && seconds) {
           const a = x * diskRight[0] + y * diskRight[1], b = x * diskFront[0] + y * diskFront[1] + z * diskFront[2];
-          const angle = seconds * (.014 + .012 / (.12 + a * a + b * b));
+          const angle = galacticDiskAngle(a * a + b * b, seconds);
           const cos = Math.cos(angle), sin = Math.sin(angle);
           const s = a * cos - b * sin - a, t = a * sin + b * cos - b;
           x += s * diskRight[0] + t * diskFront[0];

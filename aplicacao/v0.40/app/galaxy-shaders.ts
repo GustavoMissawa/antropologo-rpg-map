@@ -1,3 +1,4 @@
+import { galacticDiskRotation } from '../lib/galactic-flight.ts';
 import { gasVariants } from '../lib/galactic-gas.ts';
 import { galaxyColors } from '../lib/galactic-space.ts';
 
@@ -25,7 +26,7 @@ void main() {
   vec3 point=aPoint.xyz;
   if (uKind==2 || uKind==3) {
     vec2 plane=vec2(dot(point,uDiskRight),dot(point,uDiskFront));
-    float angle=uTime*(.014+.012/(.12+dot(plane,plane)));
+    float angle=uTime*(${galacticDiskRotation.base}+${galacticDiskRotation.shear}/(${galacticDiskRotation.core}+dot(plane,plane)));
     vec2 rotated=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*plane-plane;
     point+=uDiskRight*rotated.x+uDiskFront*rotated.y;
   }

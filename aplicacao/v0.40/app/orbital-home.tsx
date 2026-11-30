@@ -70,6 +70,7 @@ function OrbitalScene({destination, phase, dieActivation, restoringFocus, onSele
   const geometry = useRef<SceneLayout>(undefined);
   const [beam, setBeam] = useState<Beam | null>(null);
   const [beamVisible, setBeamVisible] = useState(false);
+  const diskFrame = useRef<{seconds: number; volume: boolean} | null>(null);
   const track = useRef<SVGPathElement>(null);
   const pulse = useRef<SVGPathElement>(null);
   const marker = useRef<SVGGElement>(null);
@@ -85,17 +86,29 @@ function OrbitalScene({destination, phase, dieActivation, restoringFocus, onSele
     if (phase === 'returning') setInteraction({pointer: null, focus: null, last: null});
   }, [phase]);
 
-  const drawOrbit = useCallback((seconds: number) => {
+  const drawOrbit = useCallback((seconds: number, volume = false) => {
+    diskFrame.current = {seconds, volume};
     const link = tether.current;
     if (!link || !marker.current) return;
     if (!activation.current.visible && performance.now() >= activation.current.fadeUntil) return;
     const {beam, center, target, width} = link;
-    const {origin, path, depth} = orbitalConnection(center, target, width, beam.activation, beam.anchor, seconds);
+    const {origin, path, depth} = orbitalConnection(center, target, width, beam.activation, beam.anchor, seconds, volume);
     track.current?.setAttribute('d', path);
     pulse.current?.setAttribute('d', path);
     marker.current.setAttribute('transform', `translate(${origin.x} ${origin.y})`);
     marker.current.setAttribute('opacity', (.77 + .23 * depth).toFixed(3));
   }, []);
+
+  useLayoutEffect(() => {
+    const stage = scene.current?.closest('.orbital-stage');
+    const drawGalaxyOrbit = (event: Event) => {
+      const {detail: seconds} = event as CustomEvent<number>;
+      const previous = diskFrame.current;
+      if (!previous?.volume || previous.seconds !== seconds) drawOrbit(seconds, true);
+    };
+    stage?.addEventListener('galaxydiskframe', drawGalaxyOrbit);
+    return () => stage?.removeEventListener('galaxydiskframe', drawGalaxyOrbit);
+  }, [drawOrbit]);
 
   function interact(source: 'pointer' | 'focus', id: Destination | null) {
     if (phase !== 'exploration') return;
@@ -158,7 +171,8 @@ function OrbitalScene({destination, phase, dieActivation, restoringFocus, onSele
       const target = current?.targets[active];
       if (!current || !target) return;
       const {disk, clock} = pageOrbitalScene();
-      const anchor = chooseOrbitalAnchor(disk.anchors, current.center, target, current.width, clock.seconds);
+      const {seconds, volume} = diskFrame.current ?? {seconds: clock.seconds, volume: false};
+      const anchor = chooseOrbitalAnchor(disk.anchors, current.center, target, current.width, seconds, Math.random, volume);
       state.visible = true;
       setBeam({id: active, activation: ++state.count, anchor});
       setBeamVisible(true);
@@ -176,7 +190,10 @@ function OrbitalScene({destination, phase, dieActivation, restoringFocus, onSele
   useLayoutEffect(() => {
     const target = beam && layout?.targets[beam.id];
     tether.current = beam && layout && target ? {center: layout.center, width: layout.width, target, beam} : null;
-    if (tether.current) drawOrbit(pageOrbitalScene().clock.seconds);
+    if (tether.current) {
+      const {seconds, volume} = diskFrame.current ?? {seconds: pageOrbitalScene().clock.seconds, volume: false};
+      drawOrbit(seconds, volume);
+    }
   }, [beam, layout, drawOrbit]);
 
   const arcStart = orbitPoint(-1.50);

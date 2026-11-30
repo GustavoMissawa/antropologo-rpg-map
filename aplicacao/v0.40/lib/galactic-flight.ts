@@ -21,6 +21,12 @@ export type GalacticCamera = {
 };
 
 const homeDepth = 4.6;
+export const galacticDiskRotation = {base: .014, shear: .012, core: .12} as const;
+
+export function galacticDiskAngle(radiusSquared: number, seconds: number) {
+  const {base, shear, core} = galacticDiskRotation;
+  return seconds * (base + shear / (core + radiusSquared));
+}
 const magnifications = {system: 42_000, pdfs: 220} as const;
 const tilt = ORBITAL_DISK_TILT_DEGREES * Math.PI / 180;
 export const diskRight: WorldPoint = [Math.cos(tilt), -Math.sin(tilt), 0];

@@ -29,9 +29,12 @@ export function useGalacticStage(
       renderer.current.draw({camera, width, height, tier, seconds: clock.seconds, progress,
         scene: galacticGeometry(disk.seed), regions: bookId === undefined ? undefined : galacticRegions(disk.seed, bookId),
         ...preferences.current, exposure});
+      if (bookId === undefined && path.current) {
+        surfaces.current?.parentElement?.dispatchEvent(new CustomEvent<number>('galaxydiskframe', {detail: clock.seconds}));
+      }
     }
     return camera;
-  }, [home]);
+  }, [home, surfaces]);
 
   useLayoutEffect(() => {
     const layer = surfaces.current;

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createGalaxyRenderer} from '../app/galaxy-renderer.ts';
-import {galacticCamera, galacticDestination} from '../lib/galactic-flight.ts';
+import {diskPoint, galacticCamera, galacticDestination} from '../lib/galactic-flight.ts';
 import {galacticGeometry} from '../lib/galactic-space.ts';
+import {orbitalConnection} from '../lib/orbital-connection.ts';
+import {ORBITAL_DISK_SCALE, orbitalFlowBand} from '../lib/orbital-flow.ts';
 
 test('The live surface releases every GPU resource and recovers from a lost context', () => {
   const created = new Set(), freed = new Set(), paths = [];
@@ -73,4 +75,48 @@ test('An unsupported WebGL2 context selects a separate Canvas 2D surface', () =>
   assert.deepEqual(attempts, ['webgl2', '2d']);
   assert.deepEqual(paths, ['canvas2d']);
   renderer.dispose();
+});
+
+test('Canvas desenha uma partícula na mesma posição que a origem do fio 3D', t => {
+  const points = [];
+  const output = {
+    setTransform() {}, clearRect() {}, save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, fillRect() {},
+    createRadialGradient: () => ({addColorStop() {}}),
+    drawImage(_image, x, y, width, height) { points.push([x + width / 2, y + height / 2]); },
+  };
+  const previous = {document: globalThis.document, devicePixelRatio: globalThis.devicePixelRatio};
+  globalThis.devicePixelRatio = 1;
+  globalThis.document = {createElement: () => ({getContext: () => ({
+    createImageData: (width, height) => ({data: new Uint8ClampedArray(width * height * 4)}),
+    putImageData() {},
+  })})};
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  const webgl = Object.assign(new EventTarget(), {getContext: () => null});
+  const canvas = {width: 1, height: 1, getContext: () => output};
+  const renderer = createGalaxyRenderer(webgl, canvas, path => assert.equal(path, 'canvas2d'));
+  t.after(() => renderer.dispose());
+  const bounds = {left: 30, top: 50, width: 500, height: 500};
+  const center = {x: 280, y: 300};
+  const target = {x: 560, y: 440};
+  const camera = galacticCamera(bounds, [0, 0, 0], center, 0);
+  const scene = Object.fromEntries(Object.entries(galacticGeometry(93)).map(([key, value]) =>
+    [key, new Float32Array(value.length)]));
+  const view = {camera, scene, width: 620, height: 650, tier: 2, progress: 0, light: false, nebulae: false, exposure: 1};
+  for (const band of [6, 7]) {
+    const anchor = {band, angle: -.46, radius: orbitalFlowBand(band).radius, density: .7};
+    const radius = 2 * ORBITAL_DISK_SCALE * anchor.radius;
+    scene.disk.set([...diskPoint(radius * Math.cos(anchor.angle), radius * Math.sin(anchor.angle), 0), .003, 0, 1, 0, 1]);
+    for (const seconds of [0, .24, 30, 95, 210]) {
+      points.length = 0;
+      renderer.draw({...view, seconds});
+      assert.equal(points.length, 1);
+      const {origin} = orbitalConnection(center, target, bounds.width, 1, anchor, seconds, true);
+      assert.ok(Math.hypot(points[0][0] - origin.x, points[0][1] - origin.y) < .0001);
+    }
+  }
 });
