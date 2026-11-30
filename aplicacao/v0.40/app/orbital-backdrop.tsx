@@ -15,9 +15,22 @@ export function OrbitalBackdrop() {
   const [composition, setComposition] = useState<readonly NebulaFormation[]>();
   useEffect(() => {setComposition(pageNebulaComposition());}, []);
   useEffect(() => {
-    if (composition?.length && nebulae.current) {
-      return mountOrbitalNebulae([...nebulae.current.querySelectorAll('canvas')], composition);
-    }
+    const sky = nebulae.current;
+    if (!composition?.length || !sky) return;
+    const stage = sky.closest('.orbital-stage');
+    let dispose: (() => void) | undefined;
+    const sync = () => {
+      if (stage?.hasAttribute('data-galaxy-renderer')) {
+        dispose?.();
+        dispose = undefined;
+      } else {
+        dispose ??= mountOrbitalNebulae([...sky.querySelectorAll('canvas')], composition);
+      }
+    };
+    const observer = new MutationObserver(sync);
+    if (stage) observer.observe(stage, {attributeFilter: ['data-galaxy-renderer']});
+    sync();
+    return () => { observer.disconnect(); dispose?.(); };
   }, [composition]);
   useEffect(() => {
     const element = backdrop.current;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback,useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback,useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppearanceControls, useAppearance } from './appearance';
 import {useSystemVisualState,hasSystemIdentity,SystemHeaderIdentity,SystemHeaderBackground,SystemMainBackground} from './system-identity';
 import {ContextHelp} from './context-help';
@@ -54,12 +54,14 @@ function PlatformApp(){
   const appearance=useAppearance();
   const style=appearance.value.interfaceStyle;
   const orbital=style==='orbital';
-  const {homeLayer,flightLayer,skipRef,systemApproach,departure,trackApproach,skipApproach}=useSystemApproach(orbital);
   const [route,setRoute]=useState<PlatformRoute>({page:'home'});
   const locationRoute=useRef<PlatformRoute>(route);
   const [journey,setJourney]=useState<PlatformJourney|null>(null);
   const displayedRoute=routeForStyle(route,style);
   const page=displayedRoute.page;
+  const orbitalHome=page==='home'&&orbital;
+  const {homeLayer,flightLayer,galaxyLayer,skipRef,systemApproach,departure,trackApproach,skipApproach}=
+    useSystemApproach(orbital,orbitalHome,appearance.value.mode==='light',appearance.value.nebulae);
   const area=routeArea(displayedRoute);
   const activeRulebookId=displayedRoute.page==='rules'?displayedRoute.bookId??null:null;
   const topicId=displayedRoute.page==='rules'?displayedRoute.topicId:undefined;
@@ -141,7 +143,7 @@ function PlatformApp(){
       return;
     }
     const target=sectionRoute(next,style);
-    navigate(target,target.page==='home'&&!!target.destination);
+    navigate(target,target.page==='home'&&!!target.destination,false,orbital&&target.page==='home'&&!target.destination);
   }
   useEffect(()=>{
     let alive=true;
@@ -238,7 +240,7 @@ function PlatformApp(){
       setPreview(false);
     });
   }
-  function returnToPlatform(){if(navigate({page:'home'}))setContextId(null);}
+  function returnToPlatform(){if(navigate({page:'home'},false,false,orbital))setContextId(null);}
   useEffect(()=>{if(sheet)setRecent(old=>[sheet,...old.filter(s=>s.id!==sheet.id)]);},[sheet]);
   useEffect(()=>{
     if(templateDraft||sheetView?.kind!=='template')return;
@@ -302,7 +304,6 @@ function PlatformApp(){
   const visualState=useSystemVisualState();
   const selectedContext=resolveSystemContext(rulebooks,contextId);
   const contextBook=profileGlobal?undefined:orbital?resolveSystemContext(rulebooks,activeRulebookId??editorSheet?.system?.id??null):selectedContext;
-  const orbitalHome=page==='home'&&orbital;
   const cometEnvironment=page==='pdfs'&&orbital;
   const destination=displayedRoute.page==='home'?displayedRoute.destination??null:null;
   const firstSteps=useOrbitalFirstSteps({
@@ -350,21 +351,23 @@ function PlatformApp(){
       {orbital&&page!=='home'&&!(page==='rules'&&activeRulebookId)&&<WorkspaceTrail section={areaNames[area]} onMap={()=>selectDestination(null)} onSection={()=>selectSection(area)}/>}
       {page==='home'&&!orbitalHome&&<TestNotice/>}{sessionError&&<p className="session-context-warning" role="status">{sessionError}</p>}{page==='rules'&&receipt&&<ContentImportReceipt message={receipt} onClose={()=>setReceipt('')}/>}
 
-      {(orbitalHome||departure)&&<div ref={flightLayer} className={departure?'orbital-flight':undefined}>
-        {departure&&<div className="orbital-flight-sky" aria-hidden="true" style={{'--flight-scroll-y': `${departure.scrollY}px`} as CSSProperties}/>}
-        <div ref={homeLayer} className={departure?'orbital-home-departure':undefined}
-          inert={!!departure} aria-hidden={!!departure||undefined} style={departure?.bounds}>
-          <OrbitalHome {...homeActions} departing={!!departure} destination={departure?departure.destination??null:destination} dieActivation={dieActivation}
+      {(orbitalHome||departure)&&<div ref={flightLayer} className={departure?'orbital-stage orbital-flight':'orbital-stage'} data-direction={departure?.direction}>
+        {departure&&<div className="orbital-flight-sky" aria-hidden="true"/>}
+        <div ref={galaxyLayer} className="orbital-galaxy" aria-hidden="true">
+          <canvas data-galaxy-surface="webgl2"/>
+          <canvas data-galaxy-surface="canvas2d"/>
+        </div>
+        <div ref={homeLayer} className={'orbital-stage-home'+(departure?.direction==='forward'?' orbital-home-departure':'')}
+          inert={!!departure} aria-hidden={!!departure||undefined} style={departure?.direction==='forward'?departure.bounds:undefined}>
+          <OrbitalHome {...homeActions} departing={departure?.direction==='forward'}
+            destination={departure?.direction==='forward'?departure.destination??null:destination} dieActivation={dieActivation}
             onSelectDestination={selectDestination} firstStepsCue={departure?null:firstSteps.cue} onFirstStepsZone={setFirstStepsZone} onDiskReturn={firstSteps.diskUsed}/>
           <TestNotice/>
         </div>
-        {departure&&!departure.reduced&&<>
-          <div className="orbital-flight-haze" aria-hidden="true"/>
-          <canvas className="orbital-flight-stars" aria-hidden="true"/>
-          <div className="orbital-flight-beacon" aria-hidden="true"/>
-          <button ref={skipRef} className="orbital-flight-skip" type="button" aria-keyshortcuts="Escape" onClick={skipApproach}>Pular viagem</button>
-        </>}
+        {departure?.direction==='return'&&<div className="rules-orbital orbital-galaxy-return" inert aria-hidden="true"/>}
+        {departure&&!departure.reduced&&<div className="orbital-flight-beacon" aria-hidden="true"/>}
       </div>}
+      {departure&&!departure.reduced&&<button ref={skipRef} className="orbital-flight-skip" type="button" aria-keyshortcuts="Escape" onClick={skipApproach}>Pular viagem</button>}
       {page==='home'&&!orbitalHome&&<PlatformHome {...homeActions} context={selectedContext}/>}
 
       {page==='rules'&&<RulesLibrary orbital={orbital} systemApproach={systemApproach} approaching={!!departure} createRequested={createSystemRequested} onCreateRequestHandled={()=>setCreateSystemRequested(false)} onEditorDirtyChange={reportRuleEditorDirty} books={rulebooks} onChange={setRulebooks} activeId={activeRulebookId} onActiveChange={selectSystem} topicId={topicId} anchorId={anchorId} view={ruleView} onTopicChange={selectTopic} notify={notify} characters={recent} onEditTemplate={editTemplate} onLinkTemplate={linkTemplate} onCreateCharacter={newCharacter} onImportCharacter={acceptImported} unsavedTemplateBookId={templateDirty?templateDraft?.bookId:undefined}/>}

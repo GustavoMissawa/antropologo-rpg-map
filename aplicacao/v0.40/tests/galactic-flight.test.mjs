@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cameraEye, diskFront, diskRight, galacticArrival, galacticCamera, galacticDestination, projectWorld } from '../lib/galactic-flight.ts';
+import { galacticGeometry, galacticRegions, galaxyTiers, particleStride } from '../lib/galactic-space.ts';
+import { systemDestination } from '../lib/system-approach.ts';
+
+const desktop = {left: 265, top: 22, width: 855, height: 855};
+const mobile = {left: 20, top: 86, width: 350, height: 350};
+const landing = {x: 733, y: 410};
+const near = (actual, expected, tolerance = .000001) => assert(Math.abs(actual - expected) < tolerance, `${actual} ≈ ${expected}`);
+
+test('The 3D departure projects to the original seeded lower arc at each viewport size', () => {
+  const ids = ['ab10', 'sistema-com-luas', 'sistema-importado'];
+  const anchors = ids.map(galacticDestination);
+  assert.equal(new Set(anchors.map(p => p.join(','))).size, ids.length);
+  for (const [i, id] of ids.entries()) {
+    const point = anchors[i];
+    assert.deepEqual(galacticDestination(id), point);
+    const x = diskRight.reduce((total, value, axis) => total + value * point[axis], 0);
+    const y = diskFront.reduce((total, value, axis) => total + value * point[axis], 0);
+    near(Math.hypot(x, y), Math.hypot(...point));
+    for (const bounds of [desktop, mobile]) {
+      const address = systemDestination(id);
+      const camera = galacticCamera(bounds, point, landing, 0);
+      const projection = projectWorld(camera, point);
+      near(projection.x, bounds.left + bounds.width * address.x);
+      near(projection.y, bounds.top + bounds.height * address.y);
+      cameraEye(camera).forEach((axis, index) => near(axis, [0, 0, 4.6][index]));
+    }
+  }
+});
+
+test('Depth causes parallax and local coordinates preserve precision through the fly-in', () => {
+  const anchor = galacticDestination('ab10');
+  const a = [anchor[0] + .06, anchor[1] + .02, anchor[2] + .35];
+  const b = [anchor[0] + .06, anchor[1] + .02, anchor[2] - 2];
+  const initial = galacticCamera(desktop, anchor, landing, 0);
+  const moved = galacticCamera(desktop, anchor, landing, .31);
+  const shift = p => {
+    const q = projectWorld(initial, p), r = projectWorld(moved, p);
+    const f = projectWorld(initial, anchor), g = projectWorld(moved, anchor);
+    return Math.hypot((q.x - f.x) - (r.x - g.x), (q.y - f.y) - (r.y - g.y));
+  };
+  assert(shift(a) > shift(b) * 2);
+  let previous = initial.depth + 1;
+  for (let i = 0; i <= 1000; i++) {
+    const progress = i / 1000;
+    const camera = galacticCamera(desktop, anchor, landing, progress);
+    assert(camera.depth <= previous + 1e-12);
+    previous = camera.depth;
+    const world = projectWorld(camera, anchor);
+    const local = projectWorld(camera, [0, 0, 0], true);
+    near(local.x, world.x);
+    near(local.y, world.y);
+    near(local.depth, world.depth);
+  }
+  near(initial.depth / previous, 42_000);
+});
+
+test('The first destination light is small and final scale and focus coincide with the running map', () => {
+  const anchor = galacticDestination('ab10');
+  const camera = p => galacticCamera(desktop, anchor, landing, p);
+  const frame = p => galacticArrival(p, camera(p));
+  assert.equal(frame(.76).arrivalStar, 0);
+  assert(frame(.81).arrivalStar > 0);
+  assert(frame(.81).arrivalZoom < .026);
+  assert.equal(frame(.86).arrivalPlanets, 0);
+  assert.equal(frame(.9).arrivalTracks, 0);
+  assert(frame(.94).arrivalTracks > 0);
+  assert(frame(.94).arrivalUi === 0);
+  assert.equal(frame(1).arrivalZoom, 1);
+  for (const item of ['arrivalStar', 'arrivalPlanets', 'arrivalTracks', 'arrivalSky', 'arrivalLabels', 'arrivalUi']) {
+    assert.equal(frame(1)[item], 1);
+  }
+  assert.equal(frame(1).departureSky, 0);
+  const last = projectWorld(camera(1), anchor);
+  near(last.x, landing.x);
+  near(last.y, landing.y);
+  assert((camera(.001).depth - camera(.002).depth) / camera(0).depth < .0001);
+  assert((camera(.999).depth - camera(1).depth) / camera(1).depth < .001);
+});
+
+test('Galaxy and destination volumes are deterministic independently of viewport and quality tier', () => {
+  const a = galacticGeometry(42);
+  const b = galacticGeometry(108);
+  assert.notDeepEqual(a.stars.subarray(0, 80), b.stars.subarray(0, 80));
+  galacticGeometry(16); // Evict the first cached geometry and verify re-generation.
+  assert.deepEqual(galacticGeometry(42), a);
+  for (const {stars, gas, dust, disk} of galaxyTiers) {
+    assert(stars <= a.stars.length / particleStride);
+    assert(gas <= a.gas.length / particleStride);
+    assert(dust <= a.dust.length / particleStride);
+    assert(disk <= a.disk.length / particleStride);
+  }
+  const ab10 = galacticRegions(42, 'ab10');
+  assert.equal(ab10.length, 4);
+  assert(ab10.every(({radius}, i) => i === 0 || radius < ab10[i - 1].radius / 7));
+  assert.notDeepEqual(ab10, galacticRegions(42, 'metamorfos'));
+  galacticRegions(42, 'bestiario');
+  galacticRegions(42, 'sistema-importado');
+  assert.deepEqual(galacticRegions(42, 'ab10'), ab10);
+});

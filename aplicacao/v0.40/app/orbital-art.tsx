@@ -138,6 +138,7 @@ export function OrbitalArt({slowDie, cruising, activation, onDiskFrame, boostDis
     const diskLayer = diskLight.current;
     if (!element || !lightCanvas || !dustCanvas || !flowCanvas || !coreLight || !diskLayer) return;
 
+    const stage = element.closest('.orbital-stage');
     const compact = matchMedia('(max-width: 740px)');
     const root = document.documentElement;
     const {disk, clock} = pageOrbitalScene();
@@ -174,11 +175,19 @@ export function OrbitalArt({slowDie, cruising, activation, onDiskFrame, boostDis
       element.dataset.painted = String(painted);
       cancelFlow = startOrbitalFlow(element, lightCanvas, dustCanvas, flowCanvas, clock, onDiskFrame, criticalFlow);
     };
-    let cancelTextures = renderTextures(lightCanvas, dustCanvas, current, compact.matches, onPaint);
+    let cancelTextures = () => {};
+    let volume = false;
+    function syncDisk() {
+      cancelTextures();
+      volume = !!stage?.hasAttribute('data-galaxy-renderer');
+      if (volume) onPaint(false);
+      else cancelTextures = renderTextures(lightCanvas!, dustCanvas!, current, compact.matches, onPaint);
+    }
+    syncDisk();
     let updateFrame = 0;
 
     const scheduleTextures = () => {
-      if (updateFrame) return;
+      if (volume || updateFrame) return;
       updateFrame = requestAnimationFrame(() => {
         updateFrame = 0;
         const next = readRequest();
@@ -190,11 +199,20 @@ export function OrbitalArt({slowDie, cruising, activation, onDiskFrame, boostDis
       });
     };
 
+    const stageObserver = new MutationObserver(() => {
+      if (volume === !!stage?.hasAttribute('data-galaxy-renderer')) return;
+      cancelAnimationFrame(updateFrame);
+      updateFrame = 0;
+      current = readRequest();
+      syncDisk();
+    });
+    if (stage) stageObserver.observe(stage, {attributeFilter: ['data-galaxy-renderer']});
     const observer = new MutationObserver(scheduleTextures);
     observer.observe(root, {attributeFilter: ['data-mode', 'data-orbit-primary', 'data-orbit-secondary']});
     compact.addEventListener('change', scheduleTextures);
     return () => {
       observer.disconnect();
+      stageObserver.disconnect();
       compact.removeEventListener('change', scheduleTextures);
       cancelAnimationFrame(updateFrame);
       cancelTextures();

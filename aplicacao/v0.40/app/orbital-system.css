@@ -1,35 +1,48 @@
 .rules-content { display: contents; }
 
-/* Keep the current Home geometry in screen space while the destination mounts in flow. */
+/* World surfaces share screen space with the Home controls and the arriving map. */
+.orbital-stage-home { position: relative; z-index: 1; }
 .orbital-flight {
   position: fixed;
   inset: 0;
-  z-index: 8;
+  z-index: 0;
   pointer-events: none;
   isolation: isolate;
   overflow: clip;
 }
+.orbital-flight[data-direction='return'] { position: relative; overflow: visible; }
 .orbital-home-departure { position: absolute; }
 .orbital-home-departure :is(.orbital-scene,.orbital-starfield,.orbital-nebulae,.orbital-rail,.orbital-workspace) { transition: none; }
-.orbital-flight-sky,.orbital-flight-haze,.orbital-flight-stars {
-  position: absolute;
+.orbital-flight-sky,.orbital-galaxy,.orbital-galaxy-return {
+  position: fixed;
   inset: 0;
+  pointer-events: none;
 }
 .orbital-flight-sky { isolation: isolate; background: var(--orbit-horizon); }
-.orbital-flight-haze {
-  inset: -16%;
-  opacity: 0;
-  background:
-    radial-gradient(ellipse at 22% 75%, var(--orbit-cloud-secondary), transparent 57%),
-    radial-gradient(ellipse at 83% 31%, var(--orbit-cloud-primary), transparent 53%);
-}
-.orbital-flight-stars {
+.orbital-galaxy { z-index: 0; }
+.orbital-galaxy[data-galaxy-visible='false'] { visibility: hidden; }
+.orbital-galaxy canvas {
+  display: none;
   width: 100%;
   height: 100%;
-  color: color-mix(in srgb, var(--orbit-ink) 82%, var(--orbit-control-bright));
+}
+[data-galaxy-renderer='webgl2'] .orbital-galaxy canvas[data-galaxy-surface='webgl2'],
+[data-galaxy-renderer='canvas2d'] .orbital-galaxy canvas[data-galaxy-surface='canvas2d'] { display: block; }
+.orbital-stage[data-galaxy-renderer] :is(.orbital-backdrop,.orbital-disk-light) { display: none; }
+.orbital-stage[data-galaxy-renderer] .orbital-art::before { content: none; }
+.orbital-stage[data-galaxy-renderer] .orbital-flight-sky::before,
+.orbital-stage[data-galaxy-renderer] .orbital-flight-sky::after,
+.app-shell.orbital-home-mode:has(.orbital-stage[data-galaxy-renderer]) .main-wrap::before,
+.app-shell.orbital-home-mode:has(.orbital-stage[data-galaxy-renderer]) .main-wrap::after { content: none; }
+.rules-orbital.orbital-galaxy-return { position: fixed; z-index: 2; }
+.rules-orbital.orbital-galaxy-return::before {
+  background: var(--orbit-atmosphere), var(--orbit-horizon);
+  opacity: var(--galactic-arrival-sky, 1);
+  transition: none;
 }
 .orbital-flight-beacon {
-  position: absolute;
+  position: fixed;
+  z-index: 3;
   top: -15px;
   left: -15px;
   width: 30px;
@@ -40,7 +53,8 @@
   filter: drop-shadow(0 1px 1px #182330a3);
 }
 .orbital-flight-skip {
-  position: absolute;
+  position: fixed;
+  z-index: 9;
   inset: auto max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) auto;
   min-height: 44px;
   padding: 8px 15px;
@@ -89,6 +103,11 @@
   --focus: var(--orbit-control-bright);
 }
 .rules-orbital:has(.rules-content:is([data-orbital-view="exploration"],[data-orbital-view="focus"]))::before { opacity: 1; }
+.rules-orbital[data-approaching='true'] { z-index: 1; }
+.rules-orbital[data-approaching='true']:has(.rules-content:is([data-orbital-view="exploration"],[data-orbital-view="focus"]))::before {
+  opacity: var(--galactic-arrival-sky, 0);
+  transition: none;
+}
 .rules-orbital .ruleset-reader-top { margin-bottom: 16px; }
 .rules-orbital .ruleset-back { min-height: 36px; margin-bottom: 3px; }
 .rules-orbital .orbital-workspace-heading {
