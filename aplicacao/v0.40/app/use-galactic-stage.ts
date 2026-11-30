@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
-import { galacticCamera, type GalaxyBounds, type WorldPoint } from '../lib/galactic-flight';
+import { galacticCamera, type GalacticFlightTarget, type GalaxyBounds, type WorldPoint } from '../lib/galactic-flight';
 import { galacticGeometry, galacticRegions } from '../lib/galactic-space';
 import { pageOrbitalScene } from '../lib/orbital-disk';
 import type { SpacePoint } from '../lib/orbital-system';
@@ -17,13 +17,15 @@ export function useGalacticStage(
   preferences.current = {light, nebulae};
 
   const draw = useCallback((bounds: GalaxyBounds, height: number, width: number, anchor: WorldPoint,
-      landing: SpacePoint, progress: number, bookId?: string, degraded = false) => {
-    const camera = galacticCamera(bounds, anchor, landing, progress);
-    if (renderer.current && path.current && width && height) {
+      landing: SpacePoint, progress: number, bookId?: string, degraded = false, target: GalacticFlightTarget = 'system') => {
+    const camera = galacticCamera(bounds, anchor, landing, progress, target);
+    const skyVisible = progress < (target === 'pdfs' ? .95 : .999);
+    if (renderer.current && path.current && width && height && skyVisible) {
       const {disk, clock} = pageOrbitalScene();
       const art = home.current?.querySelector<HTMLElement>('.orbital-art');
       const exposure = art?.dataset.diskBoost === 'true' || art?.dataset.cosmicPhase === 'overload' ? 1.17 : 1;
-      const tier = degraded ? 2 : width < 750 || path.current === 'canvas2d' ? 1 : 0;
+      const overlapping = target === 'pdfs' && progress > .54;
+      const tier = degraded ? 2 : width < 750 || path.current === 'canvas2d' || overlapping ? 1 : 0;
       renderer.current.draw({camera, width, height, tier, seconds: clock.seconds, progress,
         scene: galacticGeometry(disk.seed), regions: bookId === undefined ? undefined : galacticRegions(disk.seed, bookId),
         ...preferences.current, exposure});

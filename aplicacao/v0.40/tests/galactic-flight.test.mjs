@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cameraEye, diskFront, diskRight, galacticArrival, galacticCamera, galacticDestination, projectWorld } from '../lib/galactic-flight.ts';
+import { cameraEye, diskFront, diskRight, galacticArrival, galacticCamera, galacticDestination, galacticDuration, pdfFlightSeed, projectWorld } from '../lib/galactic-flight.ts';
+import { cometScreenHead } from '../lib/comet-frame.ts';
+import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
 import { galacticGeometry, galacticRegions, galaxyTiers, particleStride } from '../lib/galactic-space.ts';
 import { systemDestination } from '../lib/system-approach.ts';
 
@@ -99,4 +101,39 @@ test('Galaxy and destination volumes are deterministic independently of viewport
   galacticRegions(42, 'bestiario');
   galacticRegions(42, 'sistema-importado');
   assert.deepEqual(galacticRegions(42, 'ab10'), ab10);
+});
+
+test('Both flights retain their endpoint, with eight seconds for a system and a shorter route to the comet', () => {
+  assert.equal(galacticDuration('system', false), 8000);
+  assert.equal(galacticDuration('pdfs', false), 4100);
+  assert.equal(galacticDuration('pdfs', true), 3400);
+  const anchor = galacticDestination(pdfFlightSeed);
+  for (const bounds of [desktop, mobile]) {
+    const head = cometScreenHead(bounds);
+    const first = galacticCamera(bounds, anchor, head, 0, 'pdfs');
+    const midway = galacticArrival(.65, galacticCamera(bounds, anchor, head, .65, 'pdfs'), 'pdfs');
+    assert(midway.arrivalSky > 0 && midway.departureSky > 0);
+    assert.equal(midway.arrivalUi, 0);
+    const last = galacticCamera(bounds, anchor, head, 1, 'pdfs');
+    const pixel = projectWorld(last, [0, 0, 0], true);
+    near(first.depth / last.depth, 220);
+    near(pixel.x, head.x);
+    near(pixel.y, head.y);
+    const arrival = galacticArrival(1, last, 'pdfs');
+    assert.equal(arrival.departureSky, 0);
+    assert.equal(arrival.arrivalSky, 1);
+    assert.equal(arrival.arrivalUi, 1);
+  }
+});
+
+test('Procedural gas tiles are cached, varied and fade to zero at the soft edges', () => {
+  const masks = galacticGasMasks();
+  const area = gasTileSize ** 2;
+  assert.equal(masks.length, area * gasVariants);
+  assert.equal(galacticGasMasks(), masks);
+  assert.notDeepEqual(masks.subarray(0, area), masks.subarray(area, area * 2));
+  for (let layer = 0; layer < gasVariants; layer++) {
+    assert.equal(masks[layer * area], 0);
+    assert(masks[layer * area + gasTileSize * (gasTileSize / 2) + gasTileSize / 2] > 0);
+  }
 });

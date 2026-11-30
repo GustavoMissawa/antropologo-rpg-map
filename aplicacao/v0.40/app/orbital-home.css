@@ -314,6 +314,15 @@
   transform: translate(-50%, -50%) scale(calc(var(--orbital-die-fit, 1) * var(--orbital-die-scale, 1)));
   filter: drop-shadow(0 3px 8px var(--orbit-die-glow));
 }
+/* The facets are the dark core. The surrounding volume supplies the soft penumbra. */
+.orbital-stage[data-galaxy-renderer] .orbital-d20 {
+  --orbit-die-face-shadow: color-mix(in srgb, #05080e 96%, var(--orbit-ambient-base));
+  --orbit-die-face-lit: color-mix(in srgb, #122031 91%, var(--orbit-ambient-base));
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--orbit-die-edge) 15%, transparent));
+}
+:root[data-mode='light'] .orbital-stage[data-galaxy-renderer] .orbital-d20 {
+  --orbit-die-edge: color-mix(in srgb, #8598b3 72%, var(--orbit-ambient-base));
+}
 /* These two unit-radius meshes have smaller projected areas at most angles. */
 .orbital-d20:is([data-die='4'], [data-die='10']) { --orbital-die-fit: 1.16; }
 .orbital-d20-control {

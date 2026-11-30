@@ -7,9 +7,9 @@ export const galaxyColors = [[.53, .68, .97], [.42, .73, .97], [.69, .49, .84],
   [.98, .56, .32], [.97, .76, .55], [.89, .91, 1], [.09, .07, .15]] as const;
 
 export const galaxyTiers = [
-  {stars: 5400, gas: 142, dust: 320, disk: 4800, local: 2370, localGas: 56, dpr: 1.5},
-  {stars: 3350, gas: 96, dust: 180, disk: 2800, local: 1600, localGas: 38, dpr: 1.1},
-  {stars: 1850, gas: 64, dust: 100, disk: 1560, local: 1030, localGas: 24, dpr: 1},
+  {stars: 5400, gas: 142, dust: 320, disk: 4800, local: 2370, localGas: 56, dpr: 1.5, gasScale: .58},
+  {stars: 3350, gas: 96, dust: 180, disk: 2800, local: 1600, localGas: 38, dpr: 1.1, gasScale: .48},
+  {stars: 1850, gas: 64, dust: 100, disk: 1560, local: 1030, localGas: 24, dpr: 1, gasScale: .39},
 ] as const;
 
 export type GalaxyGeometry = {stars: Float32Array; halo: Float32Array; gas: Float32Array; dust: Float32Array; disk: Float32Array; diskMist: Float32Array};
@@ -102,10 +102,10 @@ export function galacticGeometry(seed: number): GalaxyGeometry {
   for (let i = 0; i < 192; i++) {
     const angle = TAU * (i % 48) / 48 + randomOffset(random) * .11;
     const lane = Math.floor(i / 48);
-    const radius = [.267, .37, .54, .74][lane] + randomOffset(random) * .07;
+    const radius = [.245, .362, .54, .74][lane] + randomOffset(random) * .07;
     diskMist.set([...diskPoint(radius * Math.cos(angle), radius * Math.sin(angle), randomOffset(random) * .021),
       [.064, .12, .14, .16][lane], lane < 2 ? 4 : i % 6 === 0 ? 0 : 3,
-      [.33, .26, .21, .095][lane] * (.42 + random() * .58), random(), .51], i * particleStride);
+      [.36, .27, .21, .095][lane] * (.42 + random() * .58), random(), .51], i * particleStride);
   }
   const halo = new Float32Array(2000 * particleStride);
   for (let i = 0; i < halo.length / particleStride; i++) {

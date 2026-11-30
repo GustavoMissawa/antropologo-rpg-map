@@ -1,5 +1,6 @@
 import { cameraEye, diskFront, diskRight, projectWorld, ramp, type GalacticCamera } from '../lib/galactic-flight.ts';
 import { galaxyColors, galaxyTiers, particleStride, type GalaxyGeometry, type GalaxyRegion } from '../lib/galactic-space.ts';
+import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
 import { galaxyFragment, galaxyVertex } from './galaxy-shaders.ts';
 
 export type GalaxyView = {
@@ -11,38 +12,58 @@ export type GalaxyView = {
 type Kind = 0 | 1 | 2 | 3 | 4; // Stars, gas/dust, disk grains, disk mist, central shadow.
 type Painter = {draw(view: GalaxyView): void; dispose(): void};
 type Batch = (points: Float32Array, count: number, kind: Kind, weight: number, local?: boolean) => void;
-const blackHole = new Float32Array([0, 0, 0, .249, 6, 1, 0, 1]);
+const coreRadius = .35;
+const extinction = new Float32Array([0, 0, 0, coreRadius, 6, 1, 0, 1]);
+const coreAngle = Math.atan2(-diskRight[1], diskRight[0]);
 const maxPixels = 1_560_000;
 
-function batches(view: GalaxyView, draw: Batch) {
+function batches(view: GalaxyView, gasPass: boolean, draw: Batch) {
   const {scene, regions, camera, tier, progress} = view;
   const q = galaxyTiers[tier];
-  draw(scene.halo, [2000, 1300, 760][tier], 0, .48 + .24 * ramp(.19, .49, progress));
-  // Adjacent volumes overlap and use the exact same camera. Weight depends on world distance.
   const outer = 1 - ramp(.055, .28, progress);
-  const nucleus = 1 - ramp(.17, .35, progress);
-  if (view.nebulae && outer > .001) {
+  // Adjacent volumes overlap and use the exact same camera. Weight depends on world distance.
+  if (gasPass && outer > .001) {
     draw(scene.gas, q.gas, 1, outer * view.exposure);
     draw(scene.dust, q.dust, 1, outer);
   }
-  draw(scene.stars, q.stars, 0, .36 + .64 * outer);
+  if (!gasPass) {
+    draw(scene.halo, [2000, 1300, 760][tier], 0, .48 + .24 * ramp(.19, .49, progress));
+    draw(scene.stars, q.stars, 0, .36 + .64 * outer);
+  }
   for (const region of regions ?? []) {
     const proximity = camera.depth / region.radius;
     const weight = (1 - ramp(1.42, 4.7, proximity)) * ramp(.055, .27, proximity);
     if (weight <= .001) continue;
-    if (view.nebulae) draw(region.gas, q.localGas, 1, weight * .86);
-    draw(region.stars, q.local, 0, weight);
+    if (gasPass) draw(region.gas, q.localGas, 1, weight * .86, true);
+    else draw(region.stars, q.local, 0, weight, true);
   }
-  if (nucleus > .001) {
-    draw(blackHole, 1, 4, nucleus);
+  if (!gasPass) {
+    const nucleus = 1 - ramp(.17, .35, progress);
+    if (nucleus <= .001) return;
+    draw(extinction, 1, 4, nucleus);
     draw(scene.diskMist, tier === 2 ? 144 : 192, 3, nucleus * view.exposure);
     draw(scene.disk, q.disk, 2, nucleus * view.exposure);
   }
 }
 
+function rasterDpr(view: GalaxyView) {
+  return Math.min(devicePixelRatio || 1, galaxyTiers[view.tier].dpr, Math.sqrt(maxPixels / (view.width * view.height)));
+}
+
+function gasSize(view: GalaxyView) {
+  const dpr = galaxyTiers[view.tier].gasScale * Math.min(rasterDpr(view), 1.25);
+  return [Math.max(1, Math.round(view.width * dpr)), Math.max(1, Math.round(view.height * dpr))] as const;
+}
+
+function gasCacheKey(view: GalaxyView, width: number, height: number) {
+  if (view.progress !== 0 || view.regions) return null;
+  const {principal, focal} = view.camera;
+  return [width, height, view.width, view.height, principal.x, principal.y, focal, view.tier, view.light, view.exposure].join('/');
+}
+
 function sizeCanvas(canvas: HTMLCanvasElement, view: GalaxyView) {
   const w = view.width, h = view.height;
-  const dpr = Math.min(devicePixelRatio || 1, galaxyTiers[view.tier].dpr, Math.sqrt(maxPixels / (w * h)));
+  const dpr = rasterDpr(view);
   const width = Math.max(1, Math.round(w * dpr)), height = Math.max(1, Math.round(h * dpr));
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
@@ -57,6 +78,10 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
   const program = gl.createProgram();
   if (!program) return;
   const vao = gl.createVertexArray();
+  const atlas = gl.createTexture();
+  const gasLayer = gl.createTexture();
+  const emptyLayer = gl.createTexture();
+  const gasFramebuffer = gl.createFramebuffer();
   const shaders: WebGLShader[] = [];
   const buffers = new Map<Float32Array, WebGLBuffer>();
   function dispose() {
@@ -65,8 +90,12 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
     shaders.forEach(shader => gl!.deleteShader(shader));
     gl!.deleteVertexArray(vao);
     gl!.deleteProgram(program);
+    gl!.deleteTexture(atlas);
+    gl!.deleteTexture(gasLayer);
+    gl!.deleteTexture(emptyLayer);
+    gl!.deleteFramebuffer(gasFramebuffer);
   }
-  if (!vao) { dispose(); return; }
+  if (!vao || !atlas || !gasLayer || !emptyLayer || !gasFramebuffer) { dispose(); return; }
   for (const [type, source] of [[gl.VERTEX_SHADER, galaxyVertex], [gl.FRAGMENT_SHADER, galaxyFragment]] as const) {
     const shader = gl.createShader(type);
     if (!shader) { dispose(); return; }
@@ -81,10 +110,35 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
   shaders.splice(0).forEach(shader => { gl.detachShader(program, shader); gl.deleteShader(shader); });
   const uniforms = new Map<string, WebGLUniformLocation | null>();
   for (const name of ['Eye','Right','Up','Forward','DiskRight','DiskFront','Size','Principal','Focus','Focal',
-    'Weight','Time','Rush','Kind','Light','Dpr','Shadow']) uniforms.set(name, gl.getUniformLocation(program, 'u' + name));
+    'Weight','Time','Rush','Kind','Light','RasterScale','Shadow','GasMasks','GasLayer']) uniforms.set(name, gl.getUniformLocation(program, 'u' + name));
   const u = (name: string) => uniforms.get(name) ?? null;
   let currentScene: GalaxyGeometry | undefined;
   let currentRegions: GalaxyRegion[] | undefined;
+  let gasKey: string | null = null;
+  let gasWidth = 1, gasHeight = 1;
+  function sampleTexture(target: number) {
+    gl!.texParameteri(target, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR);
+    gl!.texParameteri(target, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR);
+    gl!.texParameteri(target, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(target, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas);
+  sampleTexture(gl.TEXTURE_2D_ARRAY);
+  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, gasTileSize, gasTileSize, gasVariants, 0, gl.RED, gl.UNSIGNED_BYTE, galacticGasMasks());
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, emptyLayer);
+  sampleTexture(gl.TEXTURE_2D);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.bindTexture(gl.TEXTURE_2D, gasLayer);
+  sampleTexture(gl.TEXTURE_2D);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, gasFramebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gasLayer, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(program);
+  gl.uniform1i(u('GasMasks'), 0);
+  gl.uniform1i(u('GasLayer'), 1);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(0, 0, 0, 0);
@@ -92,16 +146,15 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
   return {dispose, draw(view) {
     const {camera, width, height, seconds, light, progress, scene, regions} = view;
     if (scene !== currentScene || regions !== currentRegions) {
-      const keep = new Set([blackHole, ...Object.values(scene), ...(regions ?? []).flatMap(r => [r.stars, r.gas])]);
+      const keep = new Set([extinction, ...Object.values(scene), ...(regions ?? []).flatMap(r => [r.stars, r.gas])]);
       buffers.forEach((buffer, points) => {
         if (!keep.has(points)) { gl.deleteBuffer(buffer); buffers.delete(points); }
       });
+      if (scene !== currentScene) gasKey = null;
       currentScene = scene;
       currentRegions = regions;
     }
-    const [dpr] = sizeCanvas(canvas, view);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    const [dx, dy] = sizeCanvas(canvas, view);
     gl.useProgram(program);
     gl.bindVertexArray(vao);
     gl.uniform2f(u('Size'), width, height);
@@ -110,7 +163,6 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
     const focus = projectWorld(camera, [0, 0, 0], true);
     gl.uniform2f(u('Focus'), focus.x, focus.y);
     gl.uniform1f(u('Focal'), camera.focal);
-    gl.uniform1f(u('Dpr'), dpr);
     gl.uniform1f(u('Time'), seconds);
     gl.uniform1f(u('Light'), Number(light));
     gl.uniform1f(u('Rush'), ramp(.19, .41, progress) * (1 - ramp(.83, .98, progress)));
@@ -119,10 +171,10 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
     gl.uniform3fv(u('Forward'), camera.forward);
     gl.uniform3fv(u('DiskRight'), diskRight);
     gl.uniform3fv(u('DiskFront'), diskFront);
-    gl.uniform4f(u('Shadow'), center.x, center.y, center.depth > 0 ? center.scale * .249 : 0, center.depth);
+    gl.uniform4f(u('Shadow'), center.x, center.y, center.depth > 0 ? center.scale * coreRadius : 0, center.depth);
     const worldEye = cameraEye(camera);
     let localEye: boolean | undefined;
-    batches(view, (points, count, kind, weight, local = false) => {
+    const drawBatch: Batch = (points, count, kind, weight, local = false) => {
       let buffer = buffers.get(points);
       if (!buffer) {
         buffer = gl.createBuffer() ?? undefined;
@@ -144,46 +196,69 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
       gl.uniform1i(u('Kind'), kind);
       gl.uniform1f(u('Weight'), weight);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-    });
+    };
+
+    if (view.nebulae) {
+      const [gw, gh] = gasSize(view);
+      const key = gasCacheKey(view, gw, gh);
+      if (!key || key !== gasKey) {
+        if (gw !== gasWidth || gh !== gasHeight) {
+          gl.bindTexture(gl.TEXTURE_2D, gasLayer);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          gasWidth = gw;
+          gasHeight = gh;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gasFramebuffer);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          throw new Error('O quadro de nebulosas está indisponível.');
+        }
+        gl.viewport(0, 0, gw, gh);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        // Sample a different texture while this framebuffer is bound.
+        gl.bindTexture(gl.TEXTURE_2D, emptyLayer);
+        batches(view, true, drawBatch);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, gasLayer);
+        gasKey = key;
+      }
+    }
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(u('RasterScale'), dx, dy);
+    if (view.nebulae) {
+      gl.disable(gl.BLEND);
+      gl.uniform1i(u('Kind'), 5);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.enable(gl.BLEND);
+    } else gl.clear(gl.COLOR_BUFFER_BIT);
+    batches(view, false, drawBatch);
     gl.bindVertexArray(null);
   }};
 }
 
 function canvasSprites(light: boolean) {
   const sprites = new Map<number, HTMLCanvasElement>();
-  function lattice(x: number, y: number, seed: number) {
-    const n = Math.sin(x * 141.87 + y * 283.11 + 293.96 * seed) * 42317.611;
-    return n - Math.floor(n);
-  }
-  function noise(x: number, y: number, seed: number) {
-    const ix = Math.floor(x), iy = Math.floor(y);
-    const tx = ramp(0, 1, x - ix), ty = ramp(0, 1, y - iy);
-    const a = lattice(ix, iy, seed) * (1 - tx) + lattice(ix + 1, iy, seed) * tx;
-    const b = lattice(ix, iy + 1, seed) * (1 - tx) + lattice(ix + 1, iy + 1, seed) * tx;
-    return a * (1 - ty) + b * ty;
-  }
   return (tone: number, seed: number, gas: boolean) => {
-    const variant = gas ? Math.floor(seed * 4) + 1 : 0;
-    const index = tone * 5 + variant;
+    const variant = gas ? Math.min(gasVariants - 1, Math.floor(seed * gasVariants)) : gasVariants;
+    const index = tone * (gasVariants + 1) + variant;
     const cached = sprites.get(index);
     if (cached) return cached;
     const canvas = document.createElement('canvas');
-    const size = gas ? 36 : 16;
+    const size = gas ? gasTileSize : 16;
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d')!;
     const pixels = ctx.createImageData(size, size);
+    const opacity = gas ? galacticGasMasks().subarray(variant * size * size, (variant + 1) * size * size) : undefined;
     const rgb = galaxyColors[tone].map((v, i) => (light ? v * (gas ? .53 : .43) +
-      (gas ? [.36,.43,.63][i] * .47 : [.25,.30,.52][i] * .57) : v) * 255);
+      (gas ? [.36, .43, .63][i] * .47 : [.25, .30, .52][i] * .57) : v) * 255);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const pixel = y * size + x;
       const px = (x + .5) / size * 2 - 1, py = (y + .5) / size * 2 - 1;
       const r2 = px * px + py * py;
-      if (r2 >= 1) continue;
-      const warp = gas ? noise(px * 2.49, py * 2.49, variant) - .5 : 0;
-      const density = gas ? .60 * noise(3 * px + warp * 1.9, 3 * py, variant) +
-        .28 * noise(6.69 * px + 17, 6.69 * py, variant) + .12 * noise(16.26 * px, 16.26 * py, variant) : 0;
-      const alpha = gas ? Math.exp(-2.15 * r2) * (1 - ramp(.43, 1, r2)) * (.11 + density ** 2 * 1.83)
-        : (Math.exp(-7.9 * r2) * .88 + Math.exp(-3.1 * r2) * .21) * (1 - ramp(.57, 1, r2));
-      pixels.data.set([...rgb, 255 * alpha], (y * size + x) * 4);
+      const alpha = opacity?.[pixel] ?? 255 * (Math.exp(-7.9 * r2) * .88 + Math.exp(-3.1 * r2) * .21) * (1 - ramp(.57, 1, r2));
+      pixels.data[pixel * 4] = rgb[0];
+      pixels.data[pixel * 4 + 1] = rgb[1];
+      pixels.data[pixel * 4 + 2] = rgb[2];
+      pixels.data[pixel * 4 + 3] = alpha;
     }
     ctx.putImageData(pixels, 0, 0);
     sprites.set(index, canvas);
@@ -195,7 +270,14 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const darkSprites = canvasSprites(false), lightSprites = canvasSprites(true);
-  return {dispose() { canvas.width = canvas.height = 1; }, draw(view) {
+  let gasSurface: HTMLCanvasElement | undefined;
+  let gasContext: CanvasRenderingContext2D | null = null;
+  let cachedGas: string | null = null;
+  let cachedScene: GalaxyGeometry | undefined;
+  return {dispose() {
+    canvas.width = canvas.height = 1;
+    if (gasSurface) gasSurface.width = gasSurface.height = 1;
+  }, draw(view) {
     const {camera, width, height, seconds, light, progress} = view;
     const [dx, dy] = sizeCanvas(canvas, view);
     ctx.setTransform(dx, 0, 0, dy, 0, 0);
@@ -204,21 +286,29 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
     const [worldX, worldY, worldZ] = cameraEye(camera);
     const lightness = light ? 1 : 0;
     const shadow = projectWorld(camera, [0, 0, 0]);
-    const shadowRadius = shadow.depth > 0 ? shadow.scale * .249 : 0;
+    const shadowRadius = shadow.depth > 0 ? shadow.scale * coreRadius : 0;
     const rush = ramp(.19, .41, progress) * (1 - ramp(.83, .98, progress));
     const focus = projectWorld(camera, [0, 0, 0], true);
     const sprite = light ? lightSprites : darkSprites;
-    batches(view, (points, count, kind, weight, local) => {
+    let target = ctx, sx = dx, sy = dy;
+    const drawBatch: Batch = (points, count, kind, weight, local) => {
       if (kind === 4) {
         if (shadowRadius < 1 || shadow.x + shadowRadius < 0 || shadow.x - shadowRadius > width ||
             shadow.y + shadowRadius < 0 || shadow.y - shadowRadius > height) return;
-        const shade = ctx.createRadialGradient(shadow.x, shadow.y, shadowRadius * .85, shadow.x, shadow.y, shadowRadius);
-        const ink = light ? '59,69,97' : '4,5,9';
-        shade.addColorStop(0, 'rgb(' + ink + ')');
-        shade.addColorStop(1, 'rgba(' + ink + ',0)');
+        ctx.save();
+        ctx.translate(shadow.x, shadow.y);
+        ctx.rotate(coreAngle);
+        ctx.scale(1, .84);
+        const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, shadowRadius);
+        const ink = light ? '12,16,27' : '1,2,4';
+        for (const r of [0, .18, .36, .54, .72, .90, 1]) {
+          const opacity = .84 * (1 - r) ** 1.55 + .13 * (1 - ramp(.07, .82, r * r));
+          shade.addColorStop(r, `rgba(${ink},${opacity.toFixed(3)})`);
+        }
         ctx.globalAlpha = weight;
         ctx.fillStyle = shade;
-        ctx.fillRect(shadow.x - shadowRadius, shadow.y - shadowRadius, shadowRadius * 2, shadowRadius * 2);
+        ctx.fillRect(-shadowRadius, -shadowRadius, shadowRadius * 2, shadowRadius * 2);
+        ctx.restore();
         return;
       }
       const [ex,ey,ez] = local ? camera.relativeEye : [worldX, worldY, worldZ];
@@ -244,25 +334,57 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
         const projected = points[i + 3] * scale;
         const radius = gas ? projected : Math.max(disk ? .63 : .94, Math.min(projected, disk ? 6.2 : 4.1));
         if (px < -radius * 2 || px > width + radius * 2 || py < -radius * 2 || py > height + radius * 2) continue;
-        if (disk && depth > shadow.depth && (px - shadow.x) ** 2 + (py - shadow.y) ** 2 < shadowRadius ** 2 * .92) continue;
+        const extinction = disk && shadowRadius > 0 && depth > shadow.depth - .10 ?
+          (1 - ramp(.20, .78, Math.hypot(px - shadow.x, py - shadow.y) / shadowRadius)) *
+          ramp(-.10, .08, depth - shadow.depth) * .92 : 0;
         const near = gas ? 1 - ramp(.34, .90, projected / Math.max(width, height)) : 1 - ramp(4, 17, projected);
-        const alpha = points[i + 5] * weight * near * (gas ? 1 - lightness * .14 : 1);
+        const alpha = points[i + 5] * weight * near * (1 - extinction) * (gas ? 1 - lightness * .14 : 1);
         if (alpha < .011) continue;
-        ctx.globalAlpha = Math.min(1, alpha);
+        target.globalAlpha = Math.min(1, alpha);
         const image = sprite(points[i + 4], points[i + 6], gas);
         const horizontal = px - focus.x, vertical = py - focus.y;
-        const stretch = kind === 0 ? Math.min(1, Math.hypot(horizontal, vertical) / (width * .49 + 1)) *
+        const stretch = kind === 0 && rush > .04 && projected >= .18 ?
+          Math.min(1, Math.hypot(horizontal, vertical) / (width * .49 + 1)) *
           rush * Math.min(1, projected * .54) * 1.22 : 0;
+        const rh = radius * points[i + 7];
         if (gas || stretch > .12) {
           const angle = gas ? (points[i + 6] - .5) * 2.25 : Math.atan2(vertical, horizontal);
-          ctx.translate(px, py);
-          ctx.rotate(angle);
-          const rw = radius * (1 + stretch), rh = radius * points[i + 7];
-          ctx.drawImage(image, -rw, -rh, rw * 2, rh * 2);
-          ctx.setTransform(dx, 0, 0, dy, 0, 0);
-        } else ctx.drawImage(image, px - radius, py - radius * points[i + 7], radius * 2, radius * points[i + 7] * 2);
+          target.translate(px, py);
+          target.rotate(angle);
+          const rw = radius * (1 + stretch);
+          target.drawImage(image, -rw, -rh, rw * 2, rh * 2);
+          target.setTransform(sx, 0, 0, sy, 0, 0);
+        } else target.drawImage(image, px - radius, py - rh, radius * 2, rh * 2);
       }
-    });
+    };
+    if (view.nebulae) {
+      if (!gasSurface) {
+        gasSurface = document.createElement('canvas');
+        gasContext = gasSurface.getContext('2d');
+      }
+      if (gasContext) {
+        const [gw, gh] = gasSize(view);
+        const key = gasCacheKey(view, gw, gh);
+        if (!key || key !== cachedGas || view.scene !== cachedScene) {
+          if (gasSurface.width !== gw) gasSurface.width = gw;
+          if (gasSurface.height !== gh) gasSurface.height = gh;
+          target = gasContext;
+          sx = gw / width;
+          sy = gh / height;
+          target.setTransform(sx, 0, 0, sy, 0, 0);
+          target.clearRect(0, 0, width, height);
+          batches(view, true, drawBatch);
+          cachedGas = key;
+          cachedScene = view.scene;
+          target = ctx;
+          sx = dx;
+          sy = dy;
+        }
+        ctx.globalAlpha = 1;
+        ctx.drawImage(gasSurface, 0, 0, width, height);
+      } else batches(view, true, drawBatch);
+    }
+    batches(view, false, drawBatch);
     ctx.globalAlpha = 1;
   }};
 }
@@ -278,8 +400,11 @@ export function createGalaxyRenderer(webgl: HTMLCanvasElement, canvas: HTMLCanva
   function restore() {
     gl?.dispose();
     try { gl = forceCanvas ? undefined : createGL(webgl); } catch { gl = undefined; }
-    if (gl) onChange('webgl2');
-    else useFallback();
+    if (gl) {
+      fallback?.dispose();
+      fallback = undefined;
+      onChange('webgl2');
+    } else useFallback();
   }
   function lost(event: Event) {
     event.preventDefault();

@@ -62,6 +62,9 @@ function PlatformApp(){
   const orbitalHome=page==='home'&&orbital;
   const {homeLayer,flightLayer,galaxyLayer,skipRef,systemApproach,departure,trackApproach,skipApproach}=
     useSystemApproach(orbital,orbitalHome,appearance.value.mode==='light',appearance.value.nebulae);
+  const pdfFlight=departure?.target==='pdfs';
+  const returningPdf=departure?.target==='pdfs'&&departure.direction==='return'?departure:null;
+  const pdfMounted=page==='pdfs'||!!returningPdf;
   const area=routeArea(displayedRoute);
   const activeRulebookId=displayedRoute.page==='rules'?displayedRoute.bookId??null:null;
   const topicId=displayedRoute.page==='rules'?displayedRoute.topicId:undefined;
@@ -133,7 +136,7 @@ function PlatformApp(){
   },[applyRoute,notify]);
   const selectDestination=useCallback((destination:OrbitalDestination|null)=>{
     const target=orbitalEntryRoute(destination);
-    navigate(target,target.page==='home'&&!!target.destination);
+    navigate(target,target.page==='home'&&!!target.destination,false,target.page==='home'&&!target.destination);
   },[navigate]);
   function selectSection(next:Page){
     if(!orbital&&next==='rules'){selectSystem(contextId);return;}
@@ -143,7 +146,7 @@ function PlatformApp(){
       return;
     }
     const target=sectionRoute(next,style);
-    navigate(target,target.page==='home'&&!!target.destination,false,orbital&&target.page==='home'&&!target.destination);
+    navigate(target,target.page==='home'&&!!target.destination,false,orbital&&(target.page==='pdfs'||target.page==='home'&&!target.destination));
   }
   useEffect(()=>{
     let alive=true;
@@ -304,7 +307,7 @@ function PlatformApp(){
   const visualState=useSystemVisualState();
   const selectedContext=resolveSystemContext(rulebooks,contextId);
   const contextBook=profileGlobal?undefined:orbital?resolveSystemContext(rulebooks,activeRulebookId??editorSheet?.system?.id??null):selectedContext;
-  const cometEnvironment=page==='pdfs'&&orbital;
+  const cometEnvironment=pdfMounted&&orbital;
   const destination=displayedRoute.page==='home'?displayedRoute.destination??null:null;
   const firstSteps=useOrbitalFirstSteps({
     user,
@@ -321,7 +324,7 @@ function PlatformApp(){
     onAllSystems:()=>browseSystems(),onCreateSystem:()=>browseSystems(true),
     onCreateCharacter:()=>newCharacter(selectedContext),onOpenCharacter:openCharacter,
     onAllCharacters:()=>navigate({page:'sheet'}),
-    onPdfs:()=>navigate({page:'pdfs'}),onAgenda:()=>navigate({page:'agenda'}),
+    onPdfs:()=>navigate({page:'pdfs'},false,false,orbitalHome),onAgenda:()=>navigate({page:'agenda'}),
   };
   const pdfSearch=<label className="search"><Search size={18}/><input aria-label="Buscar PDFs" placeholder="Buscar por título ou descrição..." value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<IconButton label="Limpar busca" onClick={()=>setQuery('')}><X size={15}/></IconButton>}</label>;
   const pdfCategories=<div className="filter-row" aria-label="Categorias de PDFs">{['Todos',...categories].map(c=><button key={c} aria-pressed={category===c} className={category===c?'active':''} onClick={()=>setCategory(c)}>{c}{c==='Todos'&&<span>{pdfs.length}</span>}</button>)}</div>;
@@ -331,7 +334,8 @@ function PlatformApp(){
   return <>{!sessionReady&&<div className="session-restore-status" role="status">Preparando sua sessão…</div>}<div inert={!sessionReady} data-session-ready={sessionReady} data-interface={style} data-attention-cue={firstSteps.cue==='entry'||firstSteps.cue==='systems'?firstSteps.cue:undefined} data-context={contextBook?'system':'global'} data-system-id={contextBook?.id||undefined} className={'app-shell'+(hasIdentity?' has-system-identity':'')+(contextBook?' system-mode':' global-mode')+(orbital?' orbital-chrome':'')+(orbitalHome?' orbital-home-mode':'')}>
     <a className="skip-link" href="#main" onClick={event=>{event.preventDefault();mainRef.current?.focus();}}>Pular para o conteúdo</a>
     <div className={'main-wrap'+(page==='home'?' is-home':page==='sheet'?' is-sheet':'')+(contextBook?.visuals?.areas.mainBackground?.assetId?' has-system-main-background':'')+(cometEnvironment?' comet-workspace':'')}>
-      {cometEnvironment&&<CometEnvironment light={appearance.value.mode==='light'}/>}
+      {cometEnvironment&&<CometEnvironment light={appearance.value.mode==='light'} flight={pdfFlight}
+        origin={returningPdf?.cometBounds}/>}
       {contextBook&&<SystemMainBackground book={contextBook} state={visualState}/>}
       {!orbital&&!contextBook?.visuals?.areas.mainBackground?.assetId&&<HomeDiceBackground/>}
       {page==='sheet'&&<div id="sheet-page-background" className="sheet-page-background" aria-hidden="true"/>}
@@ -348,10 +352,10 @@ function PlatformApp(){
         }}/><span className="private-badge"><Sparkles size={12}/> VERSÃO DE TESTE · v{SITE_VERSION}</span><ProfileControl entrySignal={firstSteps.cue==='entry'} onRegistered={orbital?()=>setSettings('registration'):undefined} onOpenAgenda={()=>navigate({page:'agenda'})}/></div>
       </header>
       <main ref={mainRef} id="main" tabIndex={-1} data-workspace={page} onDragOver={page==='sheet'?contentDragOver:undefined} onDrop={page==='sheet'?e=>contentDrop(e,file=>{void importSheet(file);},notify):undefined}>
-      {orbital&&page!=='home'&&!(page==='rules'&&activeRulebookId)&&<WorkspaceTrail section={areaNames[area]} onMap={()=>selectDestination(null)} onSection={()=>selectSection(area)}/>}
+      {orbital&&page!=='home'&&page!=='pdfs'&&!(page==='rules'&&activeRulebookId)&&<WorkspaceTrail section={areaNames[area]} onMap={()=>selectDestination(null)} onSection={()=>selectSection(area)}/>}
       {page==='home'&&!orbitalHome&&<TestNotice/>}{sessionError&&<p className="session-context-warning" role="status">{sessionError}</p>}{page==='rules'&&receipt&&<ContentImportReceipt message={receipt} onClose={()=>setReceipt('')}/>}
 
-      {(orbitalHome||departure)&&<div ref={flightLayer} className={departure?'orbital-stage orbital-flight':'orbital-stage'} data-direction={departure?.direction}>
+      {(orbitalHome||departure)&&<div ref={flightLayer} className={departure?'orbital-stage orbital-flight':'orbital-stage'} data-direction={departure?.direction} data-flight-target={departure?.target}>
         {departure&&<div className="orbital-flight-sky" aria-hidden="true"/>}
         <div ref={galaxyLayer} className="orbital-galaxy" aria-hidden="true">
           <canvas data-galaxy-surface="webgl2"/>
@@ -364,7 +368,7 @@ function PlatformApp(){
             onSelectDestination={selectDestination} firstStepsCue={departure?null:firstSteps.cue} onFirstStepsZone={setFirstStepsZone} onDiskReturn={firstSteps.diskUsed}/>
           <TestNotice/>
         </div>
-        {departure?.direction==='return'&&<div className="rules-orbital orbital-galaxy-return" inert aria-hidden="true"/>}
+        {departure?.direction==='return'&&departure.target==='system'&&<div className="rules-orbital orbital-galaxy-return" inert aria-hidden="true"/>}
         {departure&&!departure.reduced&&<div className="orbital-flight-beacon" aria-hidden="true"/>}
       </div>}
       {departure&&!departure.reduced&&<button ref={skipRef} className="orbital-flight-skip" type="button" aria-keyshortcuts="Escape" onClick={skipApproach}>Pular viagem</button>}
@@ -372,7 +376,9 @@ function PlatformApp(){
 
       {page==='rules'&&<RulesLibrary orbital={orbital} systemApproach={systemApproach} approaching={!!departure} createRequested={createSystemRequested} onCreateRequestHandled={()=>setCreateSystemRequested(false)} onEditorDirtyChange={reportRuleEditorDirty} books={rulebooks} onChange={setRulebooks} activeId={activeRulebookId} onActiveChange={selectSystem} topicId={topicId} anchorId={anchorId} view={ruleView} onTopicChange={selectTopic} notify={notify} characters={recent} onEditTemplate={editTemplate} onLinkTemplate={linkTemplate} onCreateCharacter={newCharacter} onImportCharacter={acceptImported} unsavedTemplateBookId={templateDirty?templateDraft?.bookId:undefined}/>}
 
-      {page==='pdfs'&&<>
+      {pdfMounted&&<div className="orbital-pdf-content" inert={pdfFlight||undefined} aria-hidden={pdfFlight||undefined}
+        data-pdf-return={!!returningPdf||undefined} style={returningPdf?.contentBounds}>
+        {orbital&&<WorkspaceTrail section={areaNames.pdfs} onMap={()=>selectDestination(null)} onSection={()=>selectSection('pdfs')}/>}
         {orbital?<WorkspaceHeading area="pdfs" title="Biblioteca de PDFs" description="Organize manuais, aventuras e referências da sua mesa." actions={addPdfButton}/>:<>
           <div className="page-eyebrow">SEUS MATERIAIS DE JOGO</div><div className="page-title-row"><div><h1>Biblioteca de PDFs<span className="accent">.</span></h1><p>Manuais, referências e aventuras sempre à mão.</p></div>{addPdfButton}</div>
         </>}
@@ -399,7 +405,7 @@ function PlatformApp(){
         </section>
         </div>
         <div className="info-strip"><Shield size={18}/><p>Biblioteca de teste: os PDFs adicionados ficam nesta página e se perdem ao recarregar. Eles não são enviados ao site.</p></div>
-      </>}
+      </div>}
 
       {page==='sheet'&&<>
         {orbital?<WorkspaceHeading area="sheet" title={visibleTemplate?'Ficha-modelo':editorSheet?'Ficha de personagem':'Suas fichas'} description={visibleTemplate?visibleTemplate.bookName:editorSheet?.system?.name??(!editorSheet?'Abra uma ficha ou crie um personagem para jogar.':undefined)} actions={editorSheet?<button className="button secondary" onClick={()=>navigate({page:'sheet'})}><Layers3 size={16}/> Biblioteca de fichas</button>:sheetActions}/>:

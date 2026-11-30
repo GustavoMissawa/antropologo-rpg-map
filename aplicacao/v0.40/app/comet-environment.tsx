@@ -3,8 +3,9 @@
 import { useEffect, useRef } from 'react';
 import { createCometCanvas } from '../lib/comet-canvas';
 import { cometFrame, cometQuality, type CometRenderer } from '../lib/comet-frame';
+import type { GalaxyBounds } from '../lib/galactic-flight';
 
-export function CometEnvironment({light}: {light: boolean}) {
+export function CometEnvironment({light, flight, origin}: {light: boolean; flight?: boolean; origin?: GalaxyBounds}) {
   const host = useRef<HTMLDivElement>(null);
   const currentLight = useRef(light);
   const refreshTone = useRef<(() => void) | null>(null);
@@ -165,5 +166,6 @@ export function CometEnvironment({light}: {light: boolean}) {
     };
   },[]);
 
-  return <div className="comet-environment" aria-hidden="true" ref={host}/>;
+  return <div className="comet-environment" aria-hidden="true" ref={host} data-comet-flight={flight||undefined}
+    data-comet-return={!!origin||undefined} style={origin}/>;
 }

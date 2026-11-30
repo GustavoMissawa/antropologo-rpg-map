@@ -1,4 +1,5 @@
 import { orbitalRandom } from './orbital-noise.ts';
+import type { GalaxyBounds } from './galactic-flight.ts';
 
 export const cometQuality = [.50, .66, .83, 1] as const;
 export const cometSeed = 0x26838727;
@@ -27,6 +28,11 @@ export function cometFrame(width: number, height: number, dpr: number, quality: 
     tail: Math.min(width * .91,height * 1.44) / height,
     particles: compact ? 136 : maxCometParticles,
   };
+}
+
+export function cometScreenHead(bounds: GalaxyBounds) {
+  const {head} = cometFrame(bounds.width, bounds.height, 1, 0);
+  return {x: bounds.left + bounds.width * head[0], y: bounds.top + bounds.height * (1 - head[1])};
 }
 
 export type CometFrame = ReturnType<typeof cometFrame>;

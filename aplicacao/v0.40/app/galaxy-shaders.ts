@@ -1,3 +1,4 @@
+import { gasVariants } from '../lib/galactic-gas.ts';
 import { galaxyColors } from '../lib/galactic-space.ts';
 
 export const galaxyVertex = `#version 300 es
@@ -15,6 +16,12 @@ flat out float vOpacity, vSeed, vDepth;
 const vec3 palette[7] = vec3[7](${galaxyColors.map(rgb => 'vec3(' + rgb.map(v => v.toFixed(3)).join(',') + ')').join(',')});
 
 void main() {
+  vec2 corner=vec2((gl_VertexID&1)==0 ? -1. : 1., (gl_VertexID&2)==0 ? -1. : 1.);
+  vUv=corner;
+  if (uKind==5) {
+    gl_Position=vec4(corner,0.,1.);
+    return;
+  }
   vec3 point=aPoint.xyz;
   if (uKind==2 || uKind==3) {
     vec2 plane=vec2(dot(point,uDiskRight),dot(point,uDiskFront));
@@ -37,7 +44,6 @@ void main() {
   if (any(lessThan(pixel,vec2(-radius*2.))) || any(greaterThan(pixel,uSize+radius*2.))) {
     gl_Position=vec4(2.,2.,1.,1.); return;
   }
-  vec2 corner=vec2((gl_VertexID&1)==0 ? -1. : 1., (gl_VertexID&2)==0 ? -1. : 1.);
   vec2 delta=corner*radius;
   if (gas) {
     float angle=(aMaterial.z-.5)*2.25;
@@ -50,6 +56,9 @@ void main() {
     delta+=direction*dot(direction,delta)*spread*uRush*clamp(projected*.54,0.,1.)*1.22;
   } else if (uKind==2) {
     delta.y*=.68;
+  } else if (shadow) {
+    vec2 axis=vec2(uDiskRight.x,-uDiskRight.y);
+    delta=mat2(axis,vec2(-axis.y,axis.x))*vec2(delta.x,delta.y*.84);
   }
   vec2 ndc=(pixel+delta)*2./uSize-1.;
   gl_Position=vec4(ndc.x,-ndc.y,0.,1.);
@@ -67,42 +76,30 @@ in vec2 vUv;
 flat in vec3 vColor;
 flat in float vOpacity, vSeed, vDepth;
 uniform int uKind;
-uniform float uLight, uDpr;
+uniform float uLight;
 uniform vec4 uShadow;
-uniform vec2 uSize;
+uniform vec2 uSize, uRasterScale;
+uniform highp sampler2DArray uGasMasks;
+uniform sampler2D uGasLayer;
 out vec4 fragColor;
 
-float hash(vec2 p) {
-  vec3 q=fract(vec3(p.xyx)*.1031);
-  q+=dot(q,q.yzx+33.33);
-  return fract((q.x+q.y)*q.z);
-}
-float noise(vec2 p) {
-  vec2 id=floor(p), t=fract(p);
-  t=t*t*(3.-2.*t);
-  return mix(mix(hash(id),hash(id+vec2(1,0)),t.x),mix(hash(id+vec2(0,1)),hash(id+vec2(1,1)),t.x),t.y);
-}
-
 void main() {
+  if (uKind==5) {
+    fragColor=texture(uGasLayer,.5+.5*vUv);
+    return;
+  }
   float r2=dot(vUv,vUv);
-  if(r2>=1.) discard;
+  if (r2>=1.) discard;
   float alpha;
   vec3 color=vColor;
   if (uKind==4) {
-    alpha=(1.-smoothstep(.72,1.,r2))*vOpacity;
-    color=mix(vec3(.014,.021,.035),vec3(.23,.27,.38),uLight);
+    float falloff=1.-sqrt(r2);
+    alpha=(.84*pow(falloff,1.55)+.13*(1.-smoothstep(.07,.82,r2)))*vOpacity;
+    color=mix(vec3(.004,.007,.015),vec3(.046,.063,.106),uLight);
   } else {
-    vec2 pixel=vec2(gl_FragCoord.x/uDpr,uSize.y-gl_FragCoord.y/uDpr);
-    if (uShadow.z>0. && vDepth>uShadow.w && (uKind==2 || uKind==3)) {
-      if (length(pixel-uShadow.xy)<uShadow.z*.96) discard;
-    }
-    if(uKind==1 || uKind==3) {
-      vec2 p=vUv*3.+vSeed*439.;
-      vec2 warp=vec2(noise(p*.83),noise(p*.77+31.))-.5;
-      p+=warp*1.9;
-      float density=noise(p)*.60+noise(p*2.23+17.)*.28+noise(p*5.42)*.12;
-      float envelope=exp(-r2*2.15)*(1.-smoothstep(.43,1.,r2));
-      alpha=envelope*(.11+density*density*1.83)*vOpacity;
+    if (uKind==1 || uKind==3) {
+      float tile=min(floor(vSeed*${gasVariants}.0),${gasVariants-1}.0);
+      alpha=texture(uGasMasks,vec3(.5+.5*vUv,tile)).r*vOpacity;
       if (uLight>.5) {
         color=mix(vec3(.36,.43,.63),color,.53);
         alpha*=.86;
@@ -110,6 +107,12 @@ void main() {
     } else {
       alpha=(exp(-7.9*r2)*.88+exp(-3.1*r2)*.21)*(1.-smoothstep(.57,1.,r2))*vOpacity;
       color=mix(color,mix(vec3(.25,.30,.52),color,.43),uLight*.82);
+    }
+    if (uShadow.z>0. && (uKind==2 || uKind==3)) {
+      vec2 pixel=vec2(gl_FragCoord.x/uRasterScale.x,uSize.y-gl_FragCoord.y/uRasterScale.y);
+      float nearCenter=1.-smoothstep(.20,.78,length(pixel-uShadow.xy)/uShadow.z);
+      float rear=smoothstep(-.10,.08,vDepth-uShadow.w);
+      alpha*=1.-nearCenter*rear*.92;
     }
   }
   fragColor=vec4(color*alpha,alpha);

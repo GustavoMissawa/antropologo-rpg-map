@@ -304,3 +304,71 @@ test('O fundo retorna do planeta e da lua pela rota do mapa, sem confundir gesto
     await waitFor(()=>document.activeElement===scene.querySelector('h2'));
   } finally {await ui.close();await preferences({motionReduced:false});}
 });
+
+test('O percurso de PDFs preserva o cometa da entrada até a volta e o histórico fica direto', async () => {
+  sessionStorage.clear();
+  await preferences({motionReduced:false});
+  const nativeAnimate = Element.prototype.animate;
+  const nativeCanvas = window.HTMLCanvasElement.prototype.getContext;
+  const nativeCanvasType = Object.getOwnPropertyDescriptor(window, 'CanvasRenderingContext2D');
+  const nativeDpr = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
+  const timings = [];
+  Element.prototype.animate = function(_frames, options) {
+    timings.push({element:this, duration:options.duration});
+    return {pause(){}, play(){}, finish(){}, cancel(){}};
+  };
+  Object.defineProperty(globalThis, 'devicePixelRatio', {value:1, configurable:true});
+  Object.defineProperty(window, 'CanvasRenderingContext2D', {value:class {}, configurable:true});
+  window.HTMLCanvasElement.prototype.getContext = function(kind) {
+    if (kind !== '2d') return null;
+    return new Proxy({}, {get(_state, key) {
+      if (key === 'createRadialGradient') return () => ({addColorStop(){}});
+      if (key === 'createImageData') return (w,h) => ({data:new Uint8ClampedArray(w*h*4)});
+      return () => {};
+    }});
+  };
+  try {
+    const ui = await start('#inicio');
+    try {
+      const home = ui.host.querySelector('.orbital-stage-home');
+      home.getBoundingClientRect = () => ({left:18,top:70,width:1000,height:700});
+      await clickButton(nav(ui.host), 'PDFs');
+      const comet = ui.host.querySelector('.comet-environment');
+      const content = ui.host.querySelector('.orbital-pdf-content');
+      assert.equal(window.location.hash, '#pdfs');
+      assert.equal(ui.host.querySelector('.orbital-flight').dataset.flightTarget, 'pdfs');
+      assert(content.hasAttribute('inert'));
+      assert.equal(comet.dataset.cometFlight, 'true');
+      const skip = ui.host.querySelector('.orbital-flight-skip');
+      assert.equal(document.activeElement, skip);
+      assert(timings.some(t => t.element === content && t.duration === 4100));
+      await clickButton(ui.host,'Pular viagem');
+      assert.equal(ui.host.querySelector('.comet-environment'), comet);
+      assert.equal(ui.host.querySelector('.orbital-pdf-content'), content);
+      assert(!content.hasAttribute('inert'));
+      await waitFor(()=>document.activeElement===content.querySelector('h1'));
+      comet.getBoundingClientRect = () => ({left:0,top:70,width:1000,height:550});
+      content.getBoundingClientRect = () => ({left:18,top:110,width:964,height:545});
+      await clickButton(ui.host,'Voltar ao ANTROPOLOGO');
+      assert.equal(window.location.hash, '#inicio');
+      assert.equal(ui.host.querySelector('.orbital-flight')?.dataset.direction, 'return');
+      assert.equal(ui.host.querySelector('.comet-environment'), comet);
+      assert(timings.some(t => t.element === comet && t.duration === 3400));
+      await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+      assert(!ui.host.querySelector('.comet-environment'));
+      assert(!ui.host.querySelector('.orbital-flight'));
+      await act(async()=>window.history.back());
+      await waitFor(()=>ui.host.querySelector('.orbital-pdf-content'));
+      assert.equal(window.location.hash, '#pdfs');
+      assert(!ui.host.querySelector('.orbital-flight'));
+    } finally { await ui.close(); }
+  } finally {
+    if (nativeAnimate) Element.prototype.animate=nativeAnimate;
+    else delete Element.prototype.animate;
+    window.HTMLCanvasElement.prototype.getContext=nativeCanvas;
+    if (nativeCanvasType) Object.defineProperty(window,'CanvasRenderingContext2D',nativeCanvasType);
+    else delete window.CanvasRenderingContext2D;
+    if (nativeDpr) Object.defineProperty(globalThis,'devicePixelRatio',nativeDpr);
+    else delete globalThis.devicePixelRatio;
+  }
+});

@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createGalaxyRenderer} from '../app/galaxy-renderer.ts';
 import {galacticCamera, galacticDestination} from '../lib/galactic-flight.ts';
-import {galacticGeometry, galacticRegions} from '../lib/galactic-space.ts';
+import {galacticGeometry} from '../lib/galactic-space.ts';
 
 test('The live surface releases every GPU resource and recovers from a lost context', () => {
   const created = new Set(), freed = new Set(), paths = [];
-  let uploads = 0, instances = 0, attempts = 0, compiled = true;
+  let uploads = 0, instances = 0, attempts = 0, gasPasses = 0, compiled = true;
   const gl = new Proxy({}, {get(_, key) {
     if (key[0] === key[0].toUpperCase()) return 1;
     if (key === 'getShaderParameter' || key === 'getProgramParameter') return () => compiled;
+    if (key === 'checkFramebufferStatus') return () => { gasPasses++; return 1; };
     if (key.startsWith('create')) return () => { const value = {}; created.add(value); return value; };
     if (key.startsWith('delete')) return value => { assert(!freed.has(value)); freed.add(value); };
     if (key === 'bufferData') return () => uploads++;
@@ -22,7 +23,7 @@ test('The live surface releases every GPU resource and recovers from a lost cont
   const width = 960, height = 630;
   const bounds = {left: 210, top: 0, width: 600, height: 600};
   const camera = galacticCamera(bounds, galacticDestination('ab10'), {x: 500, y: 375}, 0);
-  const view = {camera, scene: galacticGeometry(22), regions: galacticRegions(22, 'ab10'), width, height,
+  const view = {camera, scene: galacticGeometry(22), width, height,
     tier: 0, seconds: 0, progress: 0, light: false, nebulae: true, exposure: 1};
   try {
     globalThis.devicePixelRatio = 2;
@@ -30,8 +31,13 @@ test('The live surface releases every GPU resource and recovers from a lost cont
     const firstUpload = uploads;
     assert(firstUpload >= 5 && instances >= 5);
     assert(webgl.width <= width * 1.5);
-    painter.draw(view);
+    painter.draw({...view, seconds: 1});
     assert.equal(uploads, firstUpload);
+    assert.equal(gasPasses, 1);
+    painter.draw({...view, light: true});
+    assert.equal(gasPasses, 2);
+    painter.draw({...view, nebulae: false});
+    assert.equal(gasPasses, 2);
     const event = new Event('webglcontextlost', {cancelable: true});
     webgl.dispatchEvent(event);
     assert(event.defaultPrevented);
@@ -46,6 +52,7 @@ test('The live surface releases every GPU resource and recovers from a lost cont
     assert.equal(paths.at(-1), 'webgl2');
     painter.draw(view);
     assert.equal(uploads, firstUpload * 2);
+    assert.equal(gasPasses, 3);
     assert.equal(attempts, 3);
   } finally {
     delete globalThis.devicePixelRatio;

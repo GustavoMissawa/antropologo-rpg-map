@@ -56,3 +56,13 @@
   }
   .comet-workspace .orbital-collection-sidebar { background: var(--workspace-paper); }
 }
+
+/* The same comet canvas stays mounted through both handoffs. */
+.comet-environment[data-comet-flight='true'] { opacity: 0; }
+.comet-environment[data-comet-return='true'] { position: fixed; inset: auto; }
+.orbital-pdf-content[data-pdf-return='true'] {
+  position: fixed;
+  z-index: 2;
+  pointer-events: none;
+  overflow: clip;
+}
