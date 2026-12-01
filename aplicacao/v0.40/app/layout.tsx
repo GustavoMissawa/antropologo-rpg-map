@@ -24,6 +24,15 @@ import "./platform-discovery.css";
 import "./platform-finish.css";
 import "./platform-navigation.css";
 import "./rules-reader.css";
+import "./orbital-home.css";
+import "./orbital-backdrop.css";
+import "./orbital-destination.css";
+import "./orbital-first-steps.css";
+import "./orbital-workspace.css";
+import "./orbital-space.css";
+import "./comet-environment.css";
+import "./orbital-system.css";
+import "./sheet-canvas.css";
 import { appearanceBootstrap, paletteCSS } from '../lib/appearance';
 
 export const metadata: Metadata = {

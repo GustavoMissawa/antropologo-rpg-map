@@ -1,0 +1,91 @@
+/* The distant sky never captures input. A separate foreground contains the disk and controls. */
+.orbital-backdrop {
+  --sky-star-ink: color-mix(in srgb, #edf2ff 76%, var(--orbit-ambient-base));
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  overflow: clip;
+  pointer-events: none;
+  user-select: none;
+  contain: paint;
+  mask-image: linear-gradient(transparent, #000 5%, #000 93%, transparent),
+    linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent);
+  mask-composite: intersect;
+}
+
+.orbital-nebulae, .orbital-starfield { position: absolute; inset: 0; width: 100%; height: 100%; }
+.orbital-starfield { z-index: 1; }
+.orbital-nebulae {
+  z-index: 0;
+  --nebula-max: 1060px;
+  mask-image: radial-gradient(ellipse 34% 41% at 52% 49%, transparent 36%, #0002 57%, #000 100%);
+}
+.orbital-backdrop[data-nebula-count='1'] .orbital-nebulae { --nebula-max: 1690px; }
+.orbital-home[data-expanded='true'] .orbital-nebulae { opacity: .64; }
+
+.cosmic-nebula {
+  --nebula-left: 21%;
+  --nebula-top: 10%;
+  --nebula-span: 56vw;
+  position: absolute;
+  left: calc(var(--nebula-left) + var(--nebula-x));
+  top: calc(var(--nebula-top) + var(--nebula-y));
+  width: clamp(160px, calc(var(--nebula-span) * var(--nebula-scale)), var(--nebula-max));
+  height: auto;
+  aspect-ratio: var(--nebula-aspect);
+  object-fit: fill;
+  opacity: calc(.86 * var(--nebula-strength));
+  transform: translate(-50%, -50%) rotate(var(--nebula-tilt));
+  visibility: hidden;
+}
+.cosmic-nebula[data-ready='true'] { visibility: visible; }
+.cosmic-nebula[data-anchor='northeast'] { --nebula-left: 89%; --nebula-top: 13%; }
+.cosmic-nebula[data-anchor='east'] { --nebula-left: 96%; --nebula-top: 46%; }
+.cosmic-nebula[data-anchor='southwest'] { --nebula-left: 16%; --nebula-top: 80%; }
+.cosmic-nebula[data-anchor='south'] { --nebula-left: 78%; --nebula-top: 87%; }
+
+.orbital-sky-star { fill: var(--sky-star-ink); }
+.orbital-sky-star[data-tint='primary'] { fill: var(--orbit-ambient-base); }
+.orbital-sky-star[data-tint='secondary'] { fill: var(--orbit-ambient-light); }
+.orbital-sky-star[data-twinkle='true'] {
+  animation: sky-twinkle var(--star-period, 10s) ease-in-out var(--star-delay, 0s) infinite alternate;
+}
+@keyframes sky-twinkle { from { fill-opacity: .45; } to { fill-opacity: 1; } }
+.orbital-backdrop[data-motion='paused'] .orbital-sky-star { animation-play-state: paused; }
+:root[data-nebulae='false'] .orbital-nebulae { display: none; }
+
+:root[data-mode='light'] .orbital-backdrop {
+  --sky-star-ink: color-mix(in srgb, var(--orbit-node-accent) 60%, transparent);
+}
+:root[data-mode='light'] .orbital-sky-star[data-tint='primary'] { fill: var(--orbit-control-accent); }
+:root[data-mode='light'] .orbital-sky-star[data-tint='secondary'] { fill: var(--orbit-node-accent); }
+
+@media (max-width: 900px) {
+  .cosmic-nebula { --nebula-span: 68vw; opacity: calc(.73 * var(--nebula-strength)); }
+}
+@media (max-width: 740px) {
+  .orbital-nebulae { mask-image: radial-gradient(ellipse 52% 30% at 50% 29%, transparent 40%, #000 100%); }
+  .cosmic-nebula { --nebula-span: 101vw; --nebula-left: 6%; --nebula-top: 8%; opacity: calc(.68 * var(--nebula-strength)); }
+  .cosmic-nebula[data-anchor='northeast'] { --nebula-left: 101%; --nebula-top: 9%; }
+  .cosmic-nebula[data-anchor='east'] { --nebula-left: 106%; --nebula-top: 47%; }
+  .cosmic-nebula[data-anchor='southwest'] { --nebula-left: 1%; --nebula-top: 78%; }
+  .cosmic-nebula[data-anchor='south'] { --nebula-left: 87%; --nebula-top: 80%; }
+}
+@media (prefers-reduced-motion: reduce) { .orbital-sky-star[data-twinkle='true'] { animation: none; } }
+@media (forced-colors: active) { .orbital-backdrop { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .orbital-backdrop :is(.orbital-nebulae, .orbital-starfield) { transition: filter 900ms ease-out; }
+  .orbital-home:has(.orbital-art[data-cosmic-phase]:not([data-cosmic-phase='still'], [data-cosmic-phase='dissipating'])) {
+    --orbital-star-exposure: brightness(1.26);
+    --orbital-gas-exposure: brightness(1.12);
+  }
+  :root[data-mode='light'] .orbital-home:has(.orbital-art[data-cosmic-phase]:not([data-cosmic-phase='still'], [data-cosmic-phase='dissipating'])) {
+    --orbital-star-exposure: brightness(.84);
+    --orbital-gas-exposure: brightness(.95);
+  }
+  .orbital-starfield { filter: var(--orbital-star-exposure, none); }
+  .orbital-nebulae { filter: var(--orbital-gas-exposure, none); }
+}
