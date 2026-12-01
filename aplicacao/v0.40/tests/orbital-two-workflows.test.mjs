@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindSheetToRulebook, makeAB10Rulebook, makeRulebook, makeSheet } from '../lib/model.ts';
+import { cometPursuitAt, cometScreenHead } from '../lib/comet-frame.ts';
+import { galacticCamera, galacticDestination, pdfFlightSeed, projectWorld } from '../lib/galactic-flight.ts';
 import { platformHref } from '../lib/platform-navigation.ts';
 import { openPlatformSession } from '../lib/platform-session.ts';
 import { act, clickButton, mountPlatform, preferences, waitFor } from './helpers/platform-dom.mjs';
@@ -305,17 +307,26 @@ test('O fundo retorna do planeta e da lua pela rota do mapa, sem confundir gesto
   } finally {await ui.close();await preferences({motionReduced:false});}
 });
 
-test('O percurso de PDFs preserva o cometa da entrada até a volta e o histórico fica direto', async () => {
+test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camadas, e o histórico fica direto', async () => {
   sessionStorage.clear();
   await preferences({motionReduced:false});
   const nativeAnimate = Element.prototype.animate;
   const nativeCanvas = window.HTMLCanvasElement.prototype.getContext;
   const nativeCanvasType = Object.getOwnPropertyDescriptor(window, 'CanvasRenderingContext2D');
   const nativeDpr = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
+  const nativeFrame = Object.getOwnPropertyDescriptor(globalThis, "requestAnimationFrame");
+  const cancelFrame = Object.getOwnPropertyDescriptor(globalThis, "cancelAnimationFrame");
+  const nativeBounds = Element.prototype.getBoundingClientRect;
+  const disk = new window.DOMRect(70, 92, 680, 680);
   const timings = [];
-  Element.prototype.animate = function(_frames, options) {
-    timings.push({element:this, duration:options.duration});
-    return {pause(){}, play(){}, finish(){}, cancel(){}};
+  Element.prototype.getBoundingClientRect = function() {
+    return this.classList.contains('orbital-art') ? disk : nativeBounds.call(this);
+  };
+  Element.prototype.animate = function(frames, options) {
+    const animation = {pause(){this.paused=true;},play(){this.paused=false;},
+      finish(){},cancel(){}};
+    timings.push({element:this, frames, duration:options.duration, animation});
+    return animation;
   };
   Object.defineProperty(globalThis, 'devicePixelRatio', {value:1, configurable:true});
   Object.defineProperty(window, 'CanvasRenderingContext2D', {value:class {}, configurable:true});
@@ -347,13 +358,67 @@ test('O percurso de PDFs preserva o cometa da entrada até a volta e o históric
       assert.equal(ui.host.querySelector('.orbital-pdf-content'), content);
       assert(!content.hasAttribute('inert'));
       await waitFor(()=>document.activeElement===content.querySelector('h1'));
-      comet.getBoundingClientRect = () => ({left:0,top:70,width:1000,height:550});
-      content.getBoundingClientRect = () => ({left:18,top:110,width:964,height:545});
+      const settledComet = new window.DOMRect(8, 34, 1000, 550);
+      comet.getBoundingClientRect = () => settledComet;
+      content.getBoundingClientRect = () => new window.DOMRect(18, 110, 964, 545);
+      const queued = new Map();
+      let frameId = 1_000_000;
+      Object.defineProperty(globalThis, "requestAnimationFrame", {configurable:true,value:callback => {
+        queued.set(++frameId, callback);
+        return frameId;
+      }});
+      Object.defineProperty(globalThis, "cancelAnimationFrame", {configurable:true,value:id => {
+        if (id > 1_000_000) queued.delete(id);
+        else cancelFrame.value(id);
+      }});
       await clickButton(ui.host,'Voltar ao ANTROPOLOGO');
       assert.equal(window.location.hash, '#inicio');
       assert.equal(ui.host.querySelector('.orbital-flight')?.dataset.direction, 'return');
       assert.equal(ui.host.querySelector('.comet-environment'), comet);
-      assert(timings.some(t => t.element === comet && t.duration === 3400));
+      assert.deepEqual([comet.style.left, comet.style.top, comet.style.width, comet.style.height], ['8px','34px','1000px','550px']);
+      assert.deepEqual([content.style.left, content.style.top, content.style.width, content.style.height], ['18px','110px','964px','545px']);
+      const stage = ui.host.querySelector('.orbital-flight');
+      const sky = stage.querySelector('.orbital-flight-sky');
+      const beacon = stage.querySelector('.orbital-flight-beacon');
+      const returnAnimations = timings.filter(t => t.duration === 3400);
+      const clock = returnAnimations.find(t => t.element === sky && t.frames.length === 0).animation;
+      assert.equal(clock.paused, false);
+      const sceneAnimations = returnAnimations.filter(t => t.animation !== clock).map(t => t.animation);
+      assert(sceneAnimations.every(animation => animation.paused && animation.currentTime === 0));
+      assert.equal(comet.style.transform, 'translate3d(0.00px,0.00px,0) scale(1.00000)');
+      assert.equal(Number(comet.style.opacity), 1);
+      assert.equal(Number(beacon.style.opacity), 0);
+
+      const landing = cometScreenHead(settledComet);
+      const anchor = galacticDestination(pdfFlightSeed);
+      let lastHeadDistance = 0;
+      for (const progress of [.83, .74, .58, .48, .36, .06]) {
+        const elapsed = (1 - progress) * 3400;
+        const callbacks = [...queued.values()];
+        queued.clear();
+        assert(callbacks.length > 0, 'o quadro de retorno foi agendado');
+        await act(async()=>callbacks.forEach(callback => callback(clock.startTime + elapsed)));
+        const pursuit = cometPursuitAt(progress);
+        assert(sceneAnimations.every(animation => animation.paused && Math.abs(animation.currentTime - elapsed) < .01));
+        const camera = galacticCamera(disk, anchor, landing, progress, 'pdfs');
+        const focus = projectWorld(camera, [0, 0, 0], true);
+        const translation = (x,y) => `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`;
+        assert.equal(comet.style.transform, `${translation(focus.x - landing.x, focus.y - landing.y)} scale(${pursuit.cometScale.toFixed(5)})`);
+        assert.equal(Number(comet.style.opacity), Number(pursuit.reveal.toFixed(4)));
+        assert.equal(beacon.dataset.pursuit, String(pursuit.glow > 0));
+        const scale = pursuit.glow > 0 ? pursuit.glowScale : 1;
+        assert.equal(beacon.style.transform, `${translation(focus.x, focus.y)} scale(${scale.toFixed(3)})`);
+        assert.equal(Number(beacon.style.opacity), Number((pursuit.glow * .9).toFixed(3)));
+        if (pursuit.glow > 0) {
+          const behind = projectWorld(galacticCamera(disk, anchor, landing, progress - .016, 'pdfs'), [0, 0, 0], true);
+          const angle = Math.atan2(focus.y - behind.y, focus.x - behind.x);
+          assert(Math.abs(parseFloat(beacon.style.getPropertyValue('--comet-wake-angle')) - angle) < .000001);
+          assert.equal(beacon.style.getPropertyValue('--comet-wake-length'), pursuit.wakeLength.toFixed(3));
+        }
+        const distance = Math.hypot(focus.x - landing.x, focus.y - landing.y);
+        assert(distance >= lastHeadDistance, 'o alvo se afasta em direção ao disco');
+        lastHeadDistance = distance;
+      }
       await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
       assert(!ui.host.querySelector('.comet-environment'));
       assert(!ui.host.querySelector('.orbital-flight'));
@@ -361,8 +426,22 @@ test('O percurso de PDFs preserva o cometa da entrada até a volta e o históric
       await waitFor(()=>ui.host.querySelector('.orbital-pdf-content'));
       assert.equal(window.location.hash, '#pdfs');
       assert(!ui.host.querySelector('.orbital-flight'));
+      await act(async()=>window.history.forward());
+      await waitFor(()=>ui.host.querySelector('.orbital-home'));
+      assert.equal(window.location.hash, '#inicio');
+      assert(!ui.host.querySelector('.orbital-flight'));
+      await preferences({motionReduced:true});
+      await clickButton(nav(ui.host), 'PDFs');
+      assert.equal(window.location.hash, '#pdfs');
+      assert(!ui.host.querySelector('.orbital-flight'));
+      await clickButton(ui.host, 'Voltar ao ANTROPOLOGO');
+      assert.equal(window.location.hash, '#inicio');
+      assert(!ui.host.querySelector('.orbital-flight'));
     } finally { await ui.close(); }
   } finally {
+    Object.defineProperty(globalThis, "requestAnimationFrame", nativeFrame);
+    Object.defineProperty(globalThis, "cancelAnimationFrame", cancelFrame);
+    Element.prototype.getBoundingClientRect = nativeBounds;
     if (nativeAnimate) Element.prototype.animate=nativeAnimate;
     else delete Element.prototype.animate;
     window.HTMLCanvasElement.prototype.getContext=nativeCanvas;
@@ -370,5 +449,6 @@ test('O percurso de PDFs preserva o cometa da entrada até a volta e o históric
     else delete window.CanvasRenderingContext2D;
     if (nativeDpr) Object.defineProperty(globalThis,'devicePixelRatio',nativeDpr);
     else delete globalThis.devicePixelRatio;
+    await preferences({motionReduced:false});
   }
 });

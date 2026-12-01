@@ -64,17 +64,21 @@ function takeSystemSnapshot(bookId: string): SystemReturn | null {
   };
 }
 
+function snapshotBounds({left, top, width, height}: DOMRect): GalaxyBounds {
+  return {left, top, width, height};
+}
+
 function takePdfSnapshot(): PdfReturn | null {
   const scene = document.querySelector('.comet-environment');
   const content = document.querySelector('.orbital-pdf-content');
-  if (!scene || !content) return null;
-  const cometBounds = scene.getBoundingClientRect();
+  if (!scene || !content || scene.getAttribute('data-comet-flight') === 'true') return null;
+  const cometBounds = snapshotBounds(scene.getBoundingClientRect());
   if (!cometBounds.width || !cometBounds.height) return null;
   const star = cometScreenHead(cometBounds);
   const headerBottom = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
   if (star.x < 0 || star.x > window.innerWidth || star.y < headerBottom || star.y > window.innerHeight) return null;
   return {
-    direction: 'return', target: 'pdfs', star, cometBounds, contentBounds: content.getBoundingClientRect(), reduced: false,
+    direction: 'return', target: 'pdfs', star, cometBounds, contentBounds: snapshotBounds(content.getBoundingClientRect()), reduced: false,
     approach: {bookId: pdfFlightSeed, active: true, frame: systemApproachAt(1)},
   };
 }
@@ -188,15 +192,20 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
       return {offset, progress, frame: frameAt(progress)};
     });
     const animations: Animation[] = [];
-    function animate(element: Visual | null | undefined, keys: (frame: ApproachFrame, progress: number) => Keyframe) {
+    function animate(element: Visual | null | undefined, keys?: (frame: ApproachFrame, progress: number) => Keyframe) {
       if (!element?.animate) return;
-      const animation = element.animate(pathFrames.map(({offset, progress, frame}) => ({offset, ...keys(frame, progress)})), {duration, fill: 'both'});
+      const keyframes = keys ? pathFrames.map(({offset, progress, frame}) => ({offset, ...keys(frame, progress)})) : [];
+      const animation = element.animate(keyframes, {duration, fill: 'both'});
       animation.pause();
       animation.currentTime = 0;
       animations.push(animation);
       return animation;
     }
-    const flightClock = animate(backdrop, frame => ({opacity: frame.departureSky}));
+    // On the PDF return only the clock plays independently. A slow renderer
+    // must not reveal the Home or fade the sky before the matching camera frame.
+    const skyOpacity = (frame: ApproachFrame) => ({opacity: frame.departureSky});
+    const flightClock = animate(backdrop, returningPdf ? undefined : skyOpacity);
+    if (returningPdf) animate(backdrop, skyOpacity);
     if (flightClock) flightClock.onfinish = () => { if (!document.hidden) finish(); };
     animate(surfaces, frame => ({opacity: reduced ? frame.departureUi : frame.departureSky}));
     const incoming = [...(destination?.querySelectorAll<HTMLElement>(afterApproach) ?? [])];
@@ -204,16 +213,8 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     animate(pdfContent, frame => ({opacity: frame.arrivalUi}));
     const cometTransformOrigin = cometBounds?.width
       ? `${landing.x - cometBounds.left}px ${landing.y - cometBounds.top}px` : undefined;
-    const chasedComet = !returning && cometTransformOrigin ? comet : null;
+    const chasedComet = cometTransformOrigin ? comet : null;
     if (chasedComet && cometTransformOrigin) chasedComet.style.transformOrigin = cometTransformOrigin;
-    if (returning && comet && cometTransformOrigin) {
-      animate(comet, (frame, progress) => {
-        const focus = projectWorld(cameraAt(progress), [0, 0, 0], true);
-        const scale = .68 + .32 * ramp(.47, 1, progress);
-        return {opacity: frame.arrivalSky, transformOrigin: cometTransformOrigin,
-          transform: `${translate(focus.x - landing.x, focus.y - landing.y)} scale(${scale.toFixed(5)})`};
-      });
-    }
     if (reduced) animate(home, frame => ({opacity: frame.departureUi}));
     else home.querySelectorAll<Visual>(beforeApproach).forEach(element => {
       const opacity = Number(getComputedStyle(element).opacity);
@@ -257,6 +258,10 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     let lowerQuality = false;
 
     function paint(progress: number, seconds: number) {
+      if (returningPdf) {
+        const offset = (1 - progress) * duration;
+        animations.forEach(animation => { if (animation !== flightClock) animation.currentTime = offset; });
+      }
       const currentLanding = !returning && progress > .73 ? approach.landingPoint?.() ?? landing : landing;
       const camera = legacy ? undefined : draw(bounds, height, width, anchor, currentLanding, progress, approach.bookId, lowerQuality, target);
       const frame = camera ? galacticArrival(progress, camera, target) : frameAt(progress);
@@ -269,7 +274,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
       const finalSky = ramp(.945, 1, progress).toFixed(4);
       destination?.style.setProperty('--galactic-arrival-sky', finalSky);
       returnLayer?.style.setProperty('--galactic-arrival-sky', finalSky);
-      const pursuit = pdf && !returning ? cometPursuitAt(progress) : null;
+      const pursuit = pdf ? cometPursuitAt(progress) : null;
       if (chasedComet && pursuit) {
         // Use the same painted camera frame as the light, including when a frame is dropped.
         chasedComet.style.transform = `${translate(focus.x - landing.x, focus.y - landing.y)} scale(${pursuit.cometScale.toFixed(5)})`;
@@ -283,6 +288,8 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
         if (pursuit) {
           beacon.dataset.pursuit = String(cometGlow > 0);
           if (cometGlow > 0) {
+            // Retain the wake's orientation at the same point on the path as
+            // the camera pulls away. Reversing the camera must not flip the tail.
             const earlier = progress - .016;
             const behind = camera ? projectWorld(cameraAt(earlier), [0, 0, 0], true)
               : approachFocus(origin, landing, ramp(.06, .89, earlier));
@@ -292,7 +299,8 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
           }
         }
         beacon.style.transform = `${translate(focus.x, focus.y)} scale(${scale.toFixed(3)})`;
-        beacon.style.opacity = Math.max(frame.beacon, glimmer * .78, cometGlow * .9).toFixed(3);
+        const departureBeacon = returningPdf ? 0 : frame.beacon;
+        beacon.style.opacity = Math.max(departureBeacon, glimmer * .78, cometGlow * .9).toFixed(3);
       }
       if (returnSvg) returnSvg.style.transform = `${translate(focus.x - landing.x, focus.y - landing.y)} scale(${frame.arrivalZoom})`;
       if (returnStar) returnStar.style.opacity = frame.arrivalStar.toFixed(3);
@@ -342,10 +350,20 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
       if (document.hidden) {
         cancelAnimationFrame(id);
         id = lastTime = 0;
-        animations.forEach(animation => { animation.pause(); animation.currentTime = elapsed; });
+        animations.forEach(animation => {
+          if (!returningPdf || animation === flightClock) {
+            animation.pause();
+            animation.currentTime = elapsed;
+          }
+        });
       } else if (!id && approach.active) {
         start = Number(document.timeline?.currentTime ?? performance.now()) - elapsed;
-        animations.forEach(animation => { animation.play(); animation.startTime = start; });
+        animations.forEach(animation => {
+          if (!returningPdf || animation === flightClock) {
+            animation.play();
+            animation.startTime = start;
+          }
+        });
         id = requestAnimationFrame(tick);
       }
     }

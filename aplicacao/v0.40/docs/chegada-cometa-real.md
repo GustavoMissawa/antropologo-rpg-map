@@ -17,8 +17,7 @@ propostas em `ANTROPOLOGO_Cometa_Integracao_Real_v068.zip`.
   foco. A escala cresce de 12% a 100%. Brilho, rastro e cometa usam o quadro
   efetivamente desenhado pela câmera, inclusive se a cadência cair. A
   transformação é removida ao terminar a viagem no enquadramento original.
-- A mudança vale para Home → PDFs. O tempo nominal continua em 4,1 s, o
-  retorno mantém a curva e o tempo originais e a viagem ao AB10 segue
+- A ida aprovada mantém o tempo nominal de 4,1 s. A viagem ao AB10 segue
   independente. Biblioteca, núcleo, coma e poeira mantêm seus renderizadores.
 
 ## Validação da prévia
@@ -38,3 +37,28 @@ propostas em `ANTROPOLOGO_Cometa_Integracao_Real_v068.zip`.
   afirmar uma duração medida no equipamento do usuário.
 - Suíte completa de 528 testes, TypeScript e build de produção. A
   publicação 142 é a base ativa. Esta branch é destinada à avaliação visual.
+
+## Retorno à Home Orbital
+
+A volta percorre os mesmos valores de progresso de 1 a 0 em 3,4 s nominais.
+O enquadramento inicial é fixado nas posições em tela do cometa e dos
+controles da Biblioteca. As dimensões são copiadas para objetos de estilo
+com propriedades próprias, preservando a escala 1 no primeiro quadro e o
+mesmo canvas até a saída. Se o usuário retorna à Home antes de concluir a
+ida, a navegação segue diretamente e evita capturar um enquadramento parcial.
+
+O brilho, a escala do cometa e a câmera usam a mesma amostra de progresso.
+A orientação do rastro permanece a mesma no ponto correspondente da
+trajetória, por isso a cauda não gira quando a câmera inverte a direção.
+A opacidade da galáxia e dos controles avança junto do quadro desenhado.
+Após o brilho distante sumir, o D20 e a Home reassumem o enquadramento de
+repouso. A luz de partida da ida permanece exclusiva da ida aos PDFs.
+
+A regressão no teste de integração percorre a troca de camadas, confere
+posição, escala, opacidade e orientação do rastro contra a projeção 3D e
+verifica Esc, Pular viagem, Voltar/Avançar e movimento reduzido. O Chromium
+em Canvas 2D foi conferido em desktop e em 390 px, claro e escuro. Na
+amostra móvel o alinhamento entre núcleo e brilho ficou abaixo de 0,01 px
+e o canvas continuou montado. Ao completar a volta, D20 e disco ocuparam
+as coordenadas da Home de partida no desktop. O browser remoto não
+disponibilizou WebGL2 para a checagem visual desta revisão.
