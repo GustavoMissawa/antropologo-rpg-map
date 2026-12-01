@@ -11,6 +11,11 @@ export const cometSky = {
   spreadX: 3.28, spreadY: 3.02, edge: .14,
 } as const;
 
+export const cometStarlight = {
+  radius: 1.20, depthRadius: .54, highlight: 1.80,
+  opacity: .46, brightness: .55, depthOpacity: .08, distanceOpacity: .81,
+} as const;
+
 export const cometVents = [[.39,.57],[.63,-.28]] as const;
 
 export function cometFrame(width: number, height: number, dpr: number, quality: number) {

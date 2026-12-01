@@ -244,11 +244,23 @@
   position: absolute;
   inset: -16%;
   pointer-events: none;
-  color: color-mix(in srgb, var(--orbit-muted) 82%, var(--orbit-control-accent));
 }
 .orbital-system-stars[data-star-layer="far"] { opacity: .67; }
-.orbital-system-stars[data-star-layer="near"] { opacity: .40; }
+.orbital-system-stars[data-star-layer="near"] { opacity: .56; }
 .orbital-system-stars svg { width: 100%; height: 100%; }
+.orbital-stellar-ink { stroke: var(--stellar-dark); }
+:root[data-mode='light'] .orbital-stellar-ink { stroke: var(--stellar-light); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .orbital-system-scene:not([data-scene-mode='reading']) [data-celestial-motion='running'] [data-stellar-pulse] {
+    animation: orbital-stellar-twinkle var(--stellar-period, 5.8s) ease-in-out var(--stellar-offset, 0s) infinite alternate;
+  }
+  [data-stellar-pulse='2'] { --stellar-offset: -2.7s; }
+  [data-stellar-pulse='3'] { --stellar-period: 7.3s; --stellar-offset: -4.8s; }
+}
+@keyframes orbital-stellar-twinkle {
+  from { opacity: .82; }
+  to { opacity: 1; }
+}
 .orbital-world-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .orbital-solar-tracks,.orbital-moon-tracks { fill: none; stroke: var(--orbit-muted); stroke-width: 1px; pointer-events: none; }
 .orbital-solar-tracks ellipse { opacity: .27; }

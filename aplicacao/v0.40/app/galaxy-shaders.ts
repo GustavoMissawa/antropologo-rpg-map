@@ -1,6 +1,6 @@
 import { galacticDiskRotation } from '../lib/galactic-flight.ts';
 import { gasVariants } from '../lib/galactic-gas.ts';
-import { galaxyColors } from '../lib/galactic-space.ts';
+import { galaxyColors, stellarFalloffGLSL, stellarLightGLSL } from '../lib/stellar-light.ts';
 
 export const galaxyVertex = `#version 300 es
 precision highp float;
@@ -83,7 +83,8 @@ uniform vec2 uSize, uRasterScale;
 uniform highp sampler2DArray uGasMasks;
 uniform sampler2D uGasLayer;
 out vec4 fragColor;
-
+${stellarFalloffGLSL}
+${stellarLightGLSL}
 void main() {
   if (uKind==5) {
     fragColor=texture(uGasLayer,.5+.5*vUv);
@@ -106,8 +107,8 @@ void main() {
         alpha*=.86;
       }
     } else {
-      alpha=(exp(-7.9*r2)*.88+exp(-3.1*r2)*.21)*(1.-smoothstep(.57,1.,r2))*vOpacity;
-      color=mix(color,mix(vec3(.25,.30,.52),color,.43),uLight*.82);
+      alpha=stellarFalloff(r2)*vOpacity;
+      color=stellarLight(color,uLight*.82);
     }
     if (uShadow.z>0. && (uKind==2 || uKind==3)) {
       vec2 pixel=vec2(gl_FragCoord.x/uRasterScale.x,uSize.y-gl_FragCoord.y/uRasterScale.y);

@@ -1,6 +1,7 @@
 import { cameraEye, diskFront, diskRight, galacticDiskAngle, projectWorld, ramp, type GalacticCamera } from '../lib/galactic-flight.ts';
 import { galaxyColors, galaxyTiers, particleStride, type GalaxyGeometry, type GalaxyRegion } from '../lib/galactic-space.ts';
 import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
+import { stellarSprites } from '../lib/stellar-light.ts';
 import { galaxyFragment, galaxyVertex } from './galaxy-shaders.ts';
 
 export type GalaxyView = {
@@ -236,32 +237,31 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
 }
 
 function canvasSprites(light: boolean) {
-  const sprites = new Map<number, HTMLCanvasElement>();
+  let stars: ReturnType<typeof stellarSprites> | undefined;
+  const gasSprites = new Map<number, HTMLCanvasElement>();
   return (tone: number, seed: number, gas: boolean) => {
-    const variant = gas ? Math.min(gasVariants - 1, Math.floor(seed * gasVariants)) : gasVariants;
-    const index = tone * (gasVariants + 1) + variant;
-    const cached = sprites.get(index);
+    if (!gas) return (stars ??= stellarSprites(document))(tone, light);
+    const variant = Math.min(gasVariants - 1, Math.floor(seed * gasVariants));
+    const index = tone * gasVariants + variant;
+    const cached = gasSprites.get(index);
     if (cached) return cached;
+
     const canvas = document.createElement('canvas');
-    const size = gas ? gasTileSize : 16;
+    const size = gasTileSize;
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d')!;
     const pixels = ctx.createImageData(size, size);
-    const opacity = gas ? galacticGasMasks().subarray(variant * size * size, (variant + 1) * size * size) : undefined;
-    const rgb = galaxyColors[tone].map((v, i) => (light ? v * (gas ? .53 : .43) +
-      (gas ? [.36, .43, .63][i] * .47 : [.25, .30, .52][i] * .57) : v) * 255);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const pixel = y * size + x;
-      const px = (x + .5) / size * 2 - 1, py = (y + .5) / size * 2 - 1;
-      const r2 = px * px + py * py;
-      const alpha = opacity?.[pixel] ?? 255 * (Math.exp(-7.9 * r2) * .88 + Math.exp(-3.1 * r2) * .21) * (1 - ramp(.57, 1, r2));
-      pixels.data[pixel * 4] = rgb[0];
-      pixels.data[pixel * 4 + 1] = rgb[1];
-      pixels.data[pixel * 4 + 2] = rgb[2];
-      pixels.data[pixel * 4 + 3] = alpha;
+    const opacity = galacticGasMasks().subarray(variant * size * size, (variant + 1) * size * size);
+    const rgb = galaxyColors[tone].map((v, i) => (light ? v * .53 + [.36, .43, .63][i] * .47 : v) * 255);
+    for (let pixel = 0; pixel < opacity.length; pixel++) {
+      const i = pixel * 4;
+      pixels.data[i] = rgb[0];
+      pixels.data[i + 1] = rgb[1];
+      pixels.data[i + 2] = rgb[2];
+      pixels.data[i + 3] = opacity[pixel];
     }
     ctx.putImageData(pixels, 0, 0);
-    sprites.set(index, canvas);
+    gasSprites.set(index, canvas);
     return canvas;
   };
 }

@@ -1,22 +1,38 @@
 'use client';
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { orbitalRandom } from '../lib/orbital-noise';
 import type { OrbitalPlanet, OrbitalMoon, OrbitalFlight } from '../lib/orbital-system';
 import { globeTexture } from '../lib/orbital-texture';
+import { stellarBrightness, stellarCssColor, stellarTone } from '../lib/stellar-light';
 
-export function SpaceStars({seed, amount = 92, color = '#e5eeff'}: {seed: number; amount?: number; color?: string}) {
-  const stars = useMemo(() => {
+export function SpaceStars({seed, amount, near}: {seed: number; amount: number; near: boolean}) {
+  const groups = useMemo(() => {
     const random = orbitalRandom(seed);
-    return Array.from({length: amount}, () => ({
-      x: random() * 1000,
-      y: random() * 300,
-      r: .38 + random() ** 4 * 1.2,
-      alpha: .13 + random() ** 1.5 * .63,
-    }));
-  }, [seed, amount]);
-  return <g fill={color}>
-    {stars.map(({x, y, r, alpha}, i) => <circle key={i} cx={x} cy={y} r={r} opacity={alpha}/>)}
+    const paints = new Map<number, {path: string; tone: number; size: number; alpha: number; phase: number}>();
+    for (let i = 0; i < amount; i++) {
+      const x = (random() * 1000).toFixed(2), y = (random() * 300).toFixed(2);
+      const bright = stellarBrightness(random());
+      const tone = stellarTone(random());
+      const size = bright > .55 ? 2 : bright > .12 ? 1 : 0;
+      const phase = size > 0 && near ? 1 + i % 3 : 0;
+      const key = tone + size * 6 + phase * 18;
+      let paint = paints.get(key);
+      if (!paint) {
+        paint = {path: '', tone, phase,
+          size: near ? [1.21, 1.86, 2.66][size] : [.94, 1.37, 1.93][size],
+          alpha: [.44, .67, .93][size]};
+        paints.set(key, paint);
+      }
+      paint.path += `M${x} ${y}h.01`;
+    }
+    return [...paints];
+  }, [seed, amount, near]);
+  return <g fill="none" strokeLinecap="round">
+    {groups.map(([key, {path, tone, size, alpha, phase}]) =>
+      <path key={key} className="orbital-stellar-ink" data-stellar-pulse={phase || undefined} d={path}
+        strokeWidth={size} strokeOpacity={alpha} vectorEffect="non-scaling-stroke"
+        style={{'--stellar-dark': stellarCssColor(tone, false), '--stellar-light': stellarCssColor(tone, true)} as CSSProperties}/>)}
   </g>;
 }
 

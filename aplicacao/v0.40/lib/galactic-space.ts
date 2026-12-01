@@ -1,10 +1,11 @@
 import { diskPoint } from './galactic-flight.ts';
 import { orbitalRandom, orbitalSeed } from './orbital-noise.ts';
 import { celestialSeed } from './orbital-system.ts';
+import { stellarBrightness } from './stellar-light.ts';
+
+export { galaxyColors } from './stellar-light.ts';
 
 export const particleStride = 8;
-export const galaxyColors = [[.53, .68, .97], [.42, .73, .97], [.69, .49, .84],
-  [.98, .56, .32], [.97, .76, .55], [.89, .91, 1], [.09, .07, .15]] as const;
 
 export const galaxyTiers = [
   {stars: 5400, gas: 142, dust: 320, disk: 4800, local: 2370, localGas: 56, dpr: 1.5, gasScale: .58},
@@ -72,7 +73,7 @@ export function galacticGeometry(seed: number): GalaxyGeometry {
       y += randomOffset(random) * width;
       z += randomOffset(random) * width * .88;
     }
-    const bright = random() ** 4;
+    const bright = stellarBrightness(random());
     stars.set([...diskPoint(x, y, z), .00105 + bright * .00355,
       form < .21 ? 4 : random() > .64 ? cluster.arm.tone : 5, .29 + bright * .69, random(), 1], i * particleStride);
   }
@@ -110,7 +111,7 @@ export function galacticGeometry(seed: number): GalaxyGeometry {
   const halo = new Float32Array(2000 * particleStride);
   for (let i = 0; i < halo.length / particleStride; i++) {
     const angle = TAU * random(), radius = 5.6 * Math.sqrt(random());
-    const bright = random() ** 4;
+    const bright = stellarBrightness(random());
     halo.set([radius * Math.cos(angle), radius * Math.sin(angle) * .75, -2.65 - 8 * random(),
       .0016 + .0108 * bright, i % 5 === 0 ? 4 : i % 4 === 0 ? 0 : 5,
       .25 + .69 * bright, random(), 1], i * particleStride);

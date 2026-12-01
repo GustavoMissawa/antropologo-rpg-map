@@ -33,9 +33,9 @@ const radiationLabels = {photosphere:'Fotosfera',cooling:'Emissão residual',
 
 const Globe = memo(CelestialGlobe);
 const Primary = memo(OrbitalCentralBody);
-const StarLayer = memo(function StarLayer({seed, count}: {seed: number; count: number}) {
+const StarLayer = memo(function StarLayer({seed, count, near = false}: {seed: number; count: number; near?: boolean}) {
   return <svg viewBox="0 0 1000 300" preserveAspectRatio="none" focusable="false">
-    <SpaceStars seed={seed} amount={count} color="currentColor"/>
+    <SpaceStars seed={seed} amount={count} near={near}/>
   </svg>;
 });
 
@@ -146,7 +146,7 @@ export function OrbitalSystemScene({book, topicId, approachRef, view, headingRef
     <div ref={stage} className="orbital-system-viewport">
       <div className="orbital-system-sky" aria-hidden="true">
         <div className="orbital-system-stars" data-star-layer="far"><StarLayer seed={system.star.seed} count={124}/></div>
-        <div className="orbital-system-stars" data-star-layer="near"><StarLayer seed={system.star.seed^0x941ca7d0} count={46}/></div>
+        <div className="orbital-system-stars" data-star-layer="near"><StarLayer seed={system.star.seed^0x941ca7d0} count={46} near/></div>
       </div>
       <svg ref={svg} className="orbital-world-svg" viewBox="0 0 980 560" role="group" aria-label="Corpos celestes">
         <g ref={world} transform="translate(490 291)">

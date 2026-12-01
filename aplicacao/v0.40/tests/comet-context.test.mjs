@@ -50,6 +50,7 @@ function stubGraphics(t,{canvas2D=true,webgl=true}={}) {
   const previousDimensions = dimensions.map(key=>Object.getOwnPropertyDescriptor(HTMLElement.prototype,key));
   const command2D = 'save restore translate scale fillRect rotate clearRect setTransform putImageData beginPath arc fill moveTo lineTo stroke drawImage';
   let attempts=0;
+  let allowWebGL=webgl;
   for (const [i,key] of dimensions.entries()) {
     Object.defineProperty(HTMLElement.prototype,key,{
       configurable:true,
@@ -59,7 +60,7 @@ function stubGraphics(t,{canvas2D=true,webgl=true}={}) {
   prototype.getContext = function (kind) {
     if (kind==='webgl2' || kind==='webgl') {
       attempts++;
-      if (!webgl || canvasContexts.has(this)) return null;
+      if (!allowWebGL || canvasContexts.has(this)) return null;
       if (!contexts.has(this)) contexts.set(this,stubWebGL(this));
       return contexts.get(this);
     }
@@ -81,11 +82,11 @@ function stubGraphics(t,{canvas2D=true,webgl=true}={}) {
       else delete HTMLElement.prototype[key];
     }
   });
-  return {contexts,canvasContexts,attempts:()=>attempts};
+  return {contexts,canvasContexts,attempts:()=>attempts, disableWebGL:()=>{allowWebGL=false;}};
 }
 
 test('OGL monta e libera buffers e programas nas visitas e uma perda muda para um único Canvas 2D', async t=>{
-  const {contexts,canvasContexts}=stubGraphics(t);
+  const {contexts,canvasContexts,disableWebGL}=stubGraphics(t);
   await preferences({motionReduced:true});
   window.history.replaceState(null,'','#pdfs');
   const ui=await mountPlatform();
@@ -118,8 +119,16 @@ test('OGL monta e libera buffers e programas nas visitas e uma perda muda para u
     assert(ui.host.querySelector('[aria-label="Buscar PDFs"]'));
     await clickButton(navigation(),'Início');
     assert.equal(scene(),null);
-    assert.equal(canvasContexts.size,4);
-    for (const canvas of canvasContexts.keys()) assert.deepEqual([canvas.width,canvas.height],[1,1]);
+    const dimensions = () => [...canvasContexts.keys()].map(canvas => [canvas.width, canvas.height]);
+    assert.equal(dimensions().filter(([w, h]) => w === 1 && h === 1).length, 4);
+    assert.equal(dimensions().filter(([w, h]) => w === 16 && h === 16).length, 12);
+    assert.equal(canvasContexts.size, 16);
+    disableWebGL();
+    await clickButton(navigation(),'PDFs');
+    await waitFor(()=>scene()?.dataset.cometRenderer==='canvas');
+    await clickButton(navigation(),'Início');
+    assert.equal(dimensions().filter(([w, h]) => w === 1 && h === 1).length, 8);
+    assert.equal(canvasContexts.size, 20, 'os carimbos compartilhados são reutilizados na segunda visita');
   } finally {await ui.close();await preferences({motionReduced:false});}
 });
 

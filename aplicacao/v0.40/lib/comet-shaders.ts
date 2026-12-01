@@ -1,4 +1,5 @@
-import { cometSky, cometVents } from './comet-frame.ts';
+import { cometSky, cometStarlight, cometVents } from './comet-frame.ts';
+import { stellarFalloffGLSL, stellarLightGLSL, stellarTemperatureGLSL, stellarTwinkleGLSL } from './stellar-light.ts';
 
 export const cometVertex = `
 attribute vec2 position;
@@ -157,7 +158,10 @@ export const particleVertex = `
 precision highp float;
 attribute vec4 seed;
 varying mediump vec4 vParticle; // bearing, length, alpha, and dust flag
+varying mediump vec3 vStarlight;
 ${cometUniforms}
+${stellarTemperatureGLSL}
+${stellarTwinkleGLSL}
 
 float envelope(float t) { return smoothstep(0.,.16,t) * (1. - smoothstep(.78,1.,t)); }
 
@@ -175,6 +179,7 @@ void main() {
   float streak;
   vec2 position;
   vec2 direction;
+  vStarlight = vec3(0.);
 
   if (dust) {
     float age = fract(seed.z + uTime*(.15 + seed.x*.09));
@@ -197,9 +202,13 @@ void main() {
     vec2 shift = project(origin,min(.999,t+.003),depth) - position;
     direction = vec2(shift.x*uFrame.x,shift.y);
     float sizeShift = .71 + t*.54;
-    opacity = envelope(t) * (.23 + .49*seed.y) * (.57 + .15*depth) * sizeShift;
-    streak = depth < .5 ? .035 : (.14 + .17*depth) * sizeShift;
-    size = (.83 + depth*depth*1.64 + 1.63*seed.x*seed.x) * sizeShift * uFrame.w;
+    float brightness = seed.x*seed.x;
+    brightness *= brightness;
+    opacity = envelope(t) * (${cometStarlight.opacity} + ${cometStarlight.brightness}*brightness)
+      * (${cometStarlight.distanceOpacity} + ${cometStarlight.depthOpacity}*depth) * stellarTwinkle(uTime,seed.z);
+    streak = depth < 1.5 ? 0. : .48 * sizeShift;
+    size = 2.*(${cometStarlight.radius} + depth*${cometStarlight.depthRadius} + brightness*${cometStarlight.highlight}) * sizeShift * uFrame.w;
+    vStarlight = stellarTemperature(seed.z);
   }
 
   gl_Position = vec4(position,0.,1.);
@@ -212,22 +221,40 @@ void main() {
 export const particleFragment = `
 precision mediump float;
 varying mediump vec4 vParticle;
+varying mediump vec3 vStarlight;
 uniform float uLight;
+${stellarFalloffGLSL}
+${stellarLightGLSL}
 
 void main() {
+  vec2 point = vec2(gl_PointCoord.x-.5, .5-gl_PointCoord.y);
+  float length = vParticle.y;
+  bool dust = vParticle.w > .5;
+  float brightness = vParticle.z * mix(1.,.83,uLight);
+  if (!dust && length == 0.) {
+    float alpha = stellarFalloff(dot(point,point)*4.) * brightness;
+    gl_FragColor = vec4(stellarLight(vStarlight,uLight)*alpha,alpha);
+    return;
+  }
   float angle = vParticle.x;
   vec2 axis = vec2(cos(angle), sin(angle));
-  vec2 point = vec2(gl_PointCoord.x-.5, .5-gl_PointCoord.y);
   vec2 aligned = vec2(dot(point,axis),dot(point,vec2(-axis.y,axis.x)));
-  float length = vParticle.y;
   float head = length*.25;
-  float core = exp(-40.*dot(aligned-vec2(head,0.),aligned-vec2(head,0.)));
   float trail = exp(-abs(aligned.x-head) / (.048 + .27*length) - abs(aligned.y)*13.)
     * (1. - smoothstep(head,head+.06,aligned.x));
   float fade = 1. - smoothstep(.30,.49,max(abs(point.x),abs(point.y)));
-  float a = clamp((core + trail*.53) * vParticle.z * fade,0.,1.) * mix(1.,.83,uLight);
-  vec3 star = mix(vec3(.77,.88,.98),vec3(.23,.37,.57),uLight);
-  vec3 dust = mix(vec3(.92,.78,.62),vec3(.54,.46,.61),uLight);
-  gl_FragColor = vec4(mix(star,dust,vParticle.w) * a,a);
+  float intensity;
+  vec3 color;
+  if (dust) {
+    vec2 fromHead = aligned - vec2(head,0.);
+    float core = exp(-40.*dot(fromHead,fromHead));
+    intensity = (core + trail*.53) * fade;
+    color = mix(vec3(.92,.78,.62),vec3(.54,.46,.61),uLight);
+  } else {
+    intensity = stellarFalloff(dot(point,point)*4.) + trail*fade*.32;
+    color = stellarLight(vStarlight,uLight);
+  }
+  float a = clamp(intensity * vParticle.z,0.,1.) * mix(1.,.83,uLight);
+  gl_FragColor = vec4(color*a,a);
 }
 `;

@@ -101,6 +101,15 @@ test('Exploração, foco e leitura do AB10 conservam a cena e o histórico', asy
   try {
     const map=ui.host.querySelector('.orbital-system-scene');
     const world=map.querySelector('.orbital-world-svg');
+    const sky = [...map.querySelectorAll('[data-star-layer]')];
+    assert.deepEqual(sky.map(layer => layer.dataset.starLayer), ['far', 'near']);
+    for (const [layer, count] of [[sky[0],124], [sky[1],46]]) {
+      const paints = [...layer.querySelectorAll('.orbital-stellar-ink')];
+      assert(paints.length < count / 2);
+      assert.equal(paints.reduce((total, paint) => total + paint.getAttribute('d').split('M').length - 1, 0), count);
+      assert(new Set(paints.map(paint => paint.style.getPropertyValue('--stellar-dark'))).size > 1);
+    }
+    assert.equal(map.querySelector('.orbital-system-viewport').dataset.celestialMotion,'paused');
     const article=ui.host.querySelector('.rule-article');
     assert.equal(map.dataset.sceneMode,'exploration');
     assert.equal(map.dataset.planetCount,'5');
@@ -115,6 +124,7 @@ test('Exploração, foco e leitura do AB10 conservam a cena e o histórico', asy
     assert.equal(map.dataset.sceneMode,'focus');
     assert.equal(planet,map.querySelector('[data-world-body="character"]'));
     assert.equal(world,map.querySelector('.orbital-world-svg'));
+    assert.deepEqual([...map.querySelectorAll('[data-star-layer]')],sky);
     assert.equal(map.querySelector('[data-body-kind="moon"][aria-current]').dataset.worldBody,'attributes');
     assert.equal(map.querySelector('.orbital-system-viewport').dataset.cameraMotion,undefined);
     assert.equal(ui.host.querySelector('.rule-tree [aria-current="page"]').textContent,'Atributos');
