@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cameraEye, diskFront, diskRight, galacticArrival, galacticCamera, galacticDestination, galacticDuration, pdfFlightSeed, projectWorld } from '../lib/galactic-flight.ts';
-import { cometScreenHead } from '../lib/comet-frame.ts';
+import { cometPursuitAt, cometScreenHead } from '../lib/comet-frame.ts';
 import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
 import { galacticGeometry, galacticRegions, galaxyTiers, particleStride } from '../lib/galactic-space.ts';
 import { systemDestination } from '../lib/system-approach.ts';
@@ -135,5 +135,39 @@ test('Procedural gas tiles are cached, varied and fade to zero at the soft edges
   for (let layer = 0; layer < gasVariants; layer++) {
     assert.equal(masks[layer * area], 0);
     assert(masks[layer * area + gasTileSize * (gasTileSize / 2) + gasTileSize / 2] > 0);
+  }
+});
+
+test('A perseguição usa o foco móvel da câmera e entrega o cometa ao enquadramento da Biblioteca', () => {
+  const anchor = galacticDestination(pdfFlightSeed);
+  const beginning = cometPursuitAt(0);
+  const ending = cometPursuitAt(1);
+  assert.equal(beginning.glow, 0);
+  assert.equal(beginning.reveal, 0);
+  assert.equal(ending.glow, 0);
+  assert.equal(ending.reveal, 1);
+  assert.equal(ending.cometScale, 1);
+  assert.equal(cometPursuitAt(.40).glow, 0);
+  assert.equal(cometPursuitAt(.53).glow, 1);
+  assert.equal(cometPursuitAt(.66).reveal, 0);
+  assert.equal(cometPursuitAt(.87).reveal, 1);
+  assert.equal(cometPursuitAt(.91).glow, 0);
+  for (const bounds of [desktop, mobile]) {
+    const head = cometScreenHead(bounds);
+    const camera = progress => galacticCamera(bounds, anchor, head, progress, 'pdfs');
+    const focus = progress => projectWorld(camera(progress), [0, 0, 0], true);
+    const distance = progress => Math.hypot(focus(progress).x - head.x, focus(progress).y - head.y);
+    assert(distance(.53) > distance(.66) && distance(.66) > distance(.82));
+    assert(camera(.53).depth > camera(.82).depth);
+    near(distance(1), 0);
+    let previous = beginning;
+    for (let i = 1; i <= 100; i++) {
+      const current = cometPursuitAt(i / 100);
+      assert(current.cometScale >= previous.cometScale && current.reveal >= previous.reveal);
+      assert(Math.abs(current.glow - previous.glow) < .14);
+      assert(current.cometScale - previous.cometScale < .04);
+      previous = current;
+    }
+    assert(cometPursuitAt(.76).glow > 0 && cometPursuitAt(.76).reveal > 0);
   }
 });

@@ -7,7 +7,7 @@ import { galacticArrival, galacticCamera, galacticDestination, galacticDuration,
   type GalacticFlightTarget, type GalaxyBounds } from '../lib/galactic-flight';
 import { approachFocus, departureOffset, systemApproachAt, systemApproachDuration, systemDestination,
   type ApproachFrame, type SystemApproach } from '../lib/system-approach';
-import { cometScreenHead } from '../lib/comet-frame';
+import { cometPursuitAt, cometScreenHead } from '../lib/comet-frame';
 import type { SpacePoint } from '../lib/orbital-system';
 import { useGalacticStage } from './use-galactic-stage';
 
@@ -202,12 +202,15 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     const incoming = [...(destination?.querySelectorAll<HTMLElement>(afterApproach) ?? [])];
     incoming.forEach(element => animate(element, frame => ({opacity: frame.arrivalUi})));
     animate(pdfContent, frame => ({opacity: frame.arrivalUi}));
-    if (comet && cometBounds?.width) {
-      const transformOrigin = `${landing.x - cometBounds.left}px ${landing.y - cometBounds.top}px`;
+    const cometTransformOrigin = cometBounds?.width
+      ? `${landing.x - cometBounds.left}px ${landing.y - cometBounds.top}px` : undefined;
+    const chasedComet = !returning && cometTransformOrigin ? comet : null;
+    if (chasedComet && cometTransformOrigin) chasedComet.style.transformOrigin = cometTransformOrigin;
+    if (returning && comet && cometTransformOrigin) {
       animate(comet, (frame, progress) => {
         const focus = projectWorld(cameraAt(progress), [0, 0, 0], true);
         const scale = .68 + .32 * ramp(.47, 1, progress);
-        return {opacity: frame.arrivalSky, transformOrigin,
+        return {opacity: frame.arrivalSky, transformOrigin: cometTransformOrigin,
           transform: `${translate(focus.x - landing.x, focus.y - landing.y)} scale(${scale.toFixed(5)})`};
       });
     }
@@ -266,11 +269,30 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
       const finalSky = ramp(.945, 1, progress).toFixed(4);
       destination?.style.setProperty('--galactic-arrival-sky', finalSky);
       returnLayer?.style.setProperty('--galactic-arrival-sky', finalSky);
+      const pursuit = pdf && !returning ? cometPursuitAt(progress) : null;
+      if (chasedComet && pursuit) {
+        // Use the same painted camera frame as the light, including when a frame is dropped.
+        chasedComet.style.transform = `${translate(focus.x - landing.x, focus.y - landing.y)} scale(${pursuit.cometScale.toFixed(5)})`;
+        chasedComet.style.opacity = pursuit.reveal.toFixed(4);
+      }
       if (beacon) {
         const glimmer = legacy || pdf ? 0 : ramp(.779, .817, progress) * (1 - ramp(.831, .894, progress));
-        const scale = glimmer > 0 ? .33 + .3 * ramp(.795, .878, progress) : 1;
+        const cometGlow = pursuit?.glow ?? 0;
+        const scale = pursuit && cometGlow > 0 ? pursuit.glowScale
+          : glimmer > 0 ? .33 + .3 * ramp(.795, .878, progress) : 1;
+        if (pursuit) {
+          beacon.dataset.pursuit = String(cometGlow > 0);
+          if (cometGlow > 0) {
+            const earlier = progress - .016;
+            const behind = camera ? projectWorld(cameraAt(earlier), [0, 0, 0], true)
+              : approachFocus(origin, landing, ramp(.06, .89, earlier));
+            const dx = focus.x - behind.x, dy = focus.y - behind.y;
+            if (dx || dy) beacon.style.setProperty('--comet-wake-angle', `${Math.atan2(dy, dx)}rad`);
+            beacon.style.setProperty('--comet-wake-length', pursuit.wakeLength.toFixed(3));
+          }
+        }
         beacon.style.transform = `${translate(focus.x, focus.y)} scale(${scale.toFixed(3)})`;
-        beacon.style.opacity = Math.max(frame.beacon, glimmer * .78).toFixed(3);
+        beacon.style.opacity = Math.max(frame.beacon, glimmer * .78, cometGlow * .9).toFixed(3);
       }
       if (returnSvg) returnSvg.style.transform = `${translate(focus.x - landing.x, focus.y - landing.y)} scale(${frame.arrivalZoom})`;
       if (returnStar) returnStar.style.opacity = frame.arrivalStar.toFixed(3);
@@ -361,6 +383,9 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
       cancelAnimationFrame(id);
       if (flightClock) flightClock.onfinish = null;
       animations.forEach(animation => animation.cancel());
+      chasedComet?.style.removeProperty('transform-origin');
+      chasedComet?.style.removeProperty('transform');
+      chasedComet?.style.removeProperty('opacity');
       document.removeEventListener('keydown', keyboard);
       document.removeEventListener('visibilitychange', syncVisibility);
       motion.removeEventListener('change', syncMotion);

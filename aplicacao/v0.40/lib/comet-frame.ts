@@ -1,5 +1,5 @@
 import { orbitalRandom } from './orbital-noise.ts';
-import type { GalaxyBounds } from './galactic-flight.ts';
+import { ramp, type GalaxyBounds } from './galactic-flight.ts';
 
 export const cometQuality = [.50, .66, .83, 1] as const;
 export const cometSeed = 0x26838727;
@@ -33,6 +33,18 @@ export function cometFrame(width: number, height: number, dpr: number, quality: 
 export function cometScreenHead(bounds: GalaxyBounds) {
   const {head} = cometFrame(bounds.width, bounds.height, 1, 0);
   return {x: bounds.left + bounds.width * head[0], y: bounds.top + bounds.height * (1 - head[1])};
+}
+
+/** The acquisition light gives way to the existing comet at the projected flight focus. */
+export function cometPursuitAt(progress: number) {
+  const reach = ramp(.54, .82, progress);
+  return {
+    glow: ramp(.40, .53, progress) * (1 - ramp(.79, .91, progress)),
+    glowScale: .52 + 1.02 * ramp(.52, .82, progress),
+    wakeLength: .32 + .68 * reach,
+    reveal: ramp(.66, .87, progress),
+    cometScale: .12 + .88 * ramp(.61, 1, progress),
+  };
 }
 
 export type CometFrame = ReturnType<typeof cometFrame>;
