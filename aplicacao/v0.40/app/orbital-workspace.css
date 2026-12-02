@@ -59,6 +59,18 @@
   mask-image: none;
 }
 
+/* When the real Home galaxy renderer is available, retire the old 2D nebula
+   completely. The old backdrop is only a fallback for unsupported graphics. */
+.orbital-workspace-universe[data-galaxy-renderer] .orbital-backdrop { display: none; }
+
+.orbital-workspace-universe .orbital-workspace-galaxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
 /* Blend the interior sky during the last leg of the existing camera path. */
 .orbital-workspace-universe[data-in-flight='forward'] { opacity: var(--workspace-flight-opacity, 0); }
 .orbital-workspace-universe[data-in-flight='return'] {
