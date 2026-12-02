@@ -3,17 +3,20 @@
 import {useEffect, useRef, useState, type CSSProperties} from 'react';
 import {createOrbitalStars} from '../lib/orbital-sky';
 
-import {pageNebulaComposition, type NebulaFormation} from '../lib/nebula-composition';
+import {pageNebulaComposition, workspaceNebulaComposition, type NebulaFormation} from '../lib/nebula-composition';
 
 import {mountOrbitalNebulae} from './orbital-nebula';
 
 const stars = createOrbitalStars();
 
-export function OrbitalBackdrop() {
+export function OrbitalBackdrop({workspace = false}: {workspace?: boolean}) {
   const backdrop = useRef<HTMLDivElement>(null);
   const nebulae = useRef<HTMLDivElement>(null);
   const [composition, setComposition] = useState<readonly NebulaFormation[]>();
-  useEffect(() => {setComposition(pageNebulaComposition());}, []);
+  useEffect(() => {
+    const pageComposition = pageNebulaComposition();
+    setComposition(workspace ? workspaceNebulaComposition(pageComposition) : pageComposition);
+  }, [workspace]);
   useEffect(() => {
     const sky = nebulae.current;
     if (!composition?.length || !sky) return;
@@ -61,8 +64,12 @@ export function OrbitalBackdrop() {
           '--nebula-aspect': formation.aspect, '--nebula-strength': formation.opacity,
         } as CSSProperties} />)}
     </div>}
-    <svg className="orbital-starfield" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" focusable="false">
-      {stars.map((star, index) => <circle key={index} className="orbital-sky-star" cx={star.x} cy={star.y} r={star.radius} opacity={star.opacity} data-tint={star.tint} data-twinkle={star.twinkle} style={star.twinkle ? {'--star-period': `${8 + index % 6}s`, '--star-delay': `${-index % 13}s`} as CSSProperties : undefined}/>)}
+    <svg className="orbital-starfield" viewBox={workspace ? undefined : "0 0 1440 900"} preserveAspectRatio="xMidYMid slice" focusable="false">
+      {stars.map((star, index) => <circle key={index} className="orbital-sky-star"
+        cx={workspace ? `${(star.x / 14.4).toFixed(3)}%` : star.x} cy={workspace ? `${(star.y / 9).toFixed(3)}%` : star.y}
+        r={workspace ? (star.radius * .95 + .29).toFixed(2) : star.radius}
+        opacity={workspace ? Math.min(1, star.opacity * 1.22) : star.opacity}
+        data-tint={star.tint} data-twinkle={star.twinkle} style={star.twinkle ? {'--star-period': `${8 + index % 6}s`, '--star-delay': `${-index % 13}s`} as CSSProperties : undefined}/>)}
     </svg>
   </div>;
 }

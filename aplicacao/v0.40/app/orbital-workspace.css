@@ -29,32 +29,73 @@
 .orbital-chrome:not(.orbital-home-mode) .main-wrap {
   position: relative;
   isolation: isolate;
+  min-height: 100svh;
 }
 
+/* All orbital workspaces reuse the Home's deterministic sky and nebulae.
+   Keep the stage separate from interactive content and from comet/planet layers. */
 .orbital-chrome:not(.orbital-home-mode) .main-wrap::before,
 .orbital-chrome:not(.orbital-home-mode) .main-wrap::after {
-  content: '';
+  content: none;
+}
+
+.orbital-workspace-universe {
   position: absolute;
-  inset: var(--orbit-header) 0 auto;
-  z-index: -1;
-  height: min(650px, 85svh);
+  inset: var(--orbit-header) 0 0;
+  max-height: min(98svh, 980px);
+  z-index: -3;
+  overflow: clip;
   pointer-events: none;
-  mask-image: linear-gradient(#000, #000 55%, transparent);
+  user-select: none;
+  contain: paint;
+  background: var(--orbit-atmosphere), var(--orbit-horizon);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 56%, transparent 100%);
 }
 
-.orbital-chrome .main-wrap:not(.is-home)::after {
-  background:
-    radial-gradient(circle at 5% 25%, var(--orbit-star) 0 1px, transparent 1.5px),
-    radial-gradient(circle at 14% 62%, var(--orbit-star-faint) 0 .8px, transparent 1.3px),
-    radial-gradient(circle at 48% 13%, var(--orbit-star-faint) 0 .75px, transparent 1.3px),
-    radial-gradient(circle at 77% 19%, var(--orbit-star) 0 .7px, transparent 1.25px),
-    radial-gradient(circle at 89% 9%, var(--orbit-star) 0 1px, transparent 1.5px),
-    radial-gradient(circle at 96% 53%, var(--orbit-star) 0 .75px, transparent 1.3px);
+.orbital-workspace-universe .orbital-backdrop {
+  inset: 0;
+  width: 100%;
+  transform: none;
+  mask-image: none;
 }
 
-:root:not([data-nebulae='false']) .orbital-chrome .main-wrap:not(.is-home, .has-system-main-background)::before {
-  background: radial-gradient(ellipse at 96% 4%, color-mix(in srgb, var(--orbit-ambient-light) 13%, transparent), transparent 44%),
-    radial-gradient(ellipse at 3% 28%, color-mix(in srgb, var(--orbit-ambient-base) 10%, transparent), transparent 46%);
+/* Blend the interior sky during the last leg of the existing camera path. */
+.orbital-workspace-universe[data-in-flight='forward'] { opacity: var(--workspace-flight-opacity, 0); }
+.orbital-workspace-universe[data-in-flight='return'] {
+  position: fixed;
+  inset: var(--orbit-header) 0 0;
+  opacity: var(--workspace-flight-opacity, 1);
+}
+.orbital-workspace-universe[data-in-flight] .orbital-sky-star { animation-play-state: paused; }
+
+.orbital-workspace-universe .orbital-nebulae {
+  mask-image: radial-gradient(ellipse 26% 38% at 39% 35%, #0005, #000 100%);
+}
+.orbital-workspace-universe .cosmic-nebula {
+  --nebula-span: 62vw;
+  opacity: var(--nebula-strength);
+}
+.orbital-workspace-universe .cosmic-nebula[data-anchor='north'] { --nebula-left: 30%; --nebula-top: 18%; }
+.orbital-workspace-universe .cosmic-nebula[data-anchor='northeast'] { --nebula-left: 84%; --nebula-top: 18%; }
+.orbital-workspace-universe .cosmic-nebula[data-anchor='east'] { --nebula-left: 86%; --nebula-top: 56%; }
+.orbital-workspace-universe .orbital-backdrop[data-nebula-count='1'] .cosmic-nebula {
+  --nebula-left: 79%;
+  --nebula-top: 54%;
+  --nebula-span: 53vw;
+}
+:root[data-mode='light'] .orbital-workspace-universe .orbital-backdrop {
+  --sky-star-ink: color-mix(in srgb, var(--orbit-node-accent) 76%, transparent);
+}
+@media (max-width: 740px) {
+  .orbital-workspace-universe .cosmic-nebula { --nebula-span: 112vw; }
+  .orbital-workspace-universe .orbital-backdrop[data-nebula-count='1'] .cosmic-nebula {
+    --nebula-left: 76%;
+    --nebula-top: 51%;
+    --nebula-span: 95vw;
+  }
+}
+@media (forced-colors: active) {
+  .orbital-workspace-universe { display: none; }
 }
 
 .orbital-chrome #main:not([data-workspace='home']) {

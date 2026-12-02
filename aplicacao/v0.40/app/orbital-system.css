@@ -36,7 +36,7 @@
 .app-shell.orbital-home-mode:has(.orbital-stage[data-galaxy-renderer]) .main-wrap::after { content: none; }
 .rules-orbital.orbital-galaxy-return { position: fixed; z-index: 2; }
 .rules-orbital.orbital-galaxy-return::before {
-  background: var(--orbit-atmosphere), var(--orbit-horizon);
+  background: radial-gradient(ellipse 58% 60% at 68% 48%, var(--system-sky-lift), transparent 82%);
   opacity: var(--galactic-arrival-sky, 1);
   transition: none;
 }
@@ -117,8 +117,7 @@
   inset: var(--platform-header-height, 65px) 0 0;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(ellipse 58% 60% at 68% 48%, var(--system-sky-lift), transparent 82%),
-    var(--orbit-atmosphere), var(--orbit-horizon);
+  background: radial-gradient(ellipse 58% 60% at 68% 48%, var(--system-sky-lift), transparent 82%);
   opacity: 0;
   transition: opacity 450ms var(--system-motion);
 }

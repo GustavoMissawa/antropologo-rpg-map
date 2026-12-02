@@ -1,0 +1,62 @@
+name: Validar fundos orbitais compartilhados
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'aplicacao/v0.40/**'
+      - '.github/workflows/validate-fundos-orbitais.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validar-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: aplicacao/v0.40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: pnpm 11.25.0
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+      - name: Testes da plataforma
+        run: |
+          files=()
+          for file in tests/*.test.mjs; do
+            if [[ "$file" != tests/rule-editor-audit.test.mjs ]]; then
+              files+=("$file")
+            fi
+          done
+          node --test --test-force-exit --test-concurrency=2 "${files[@]}"
+          node --test --test-force-exit tests/rule-editor-audit.test.mjs
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit
+      - name: Build de produção
+        run: pnpm run build
+  validar-mapa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+      - name: Testes do mapa
+        run: npm test
+      - name: Build do mapa
+        run: npm run build

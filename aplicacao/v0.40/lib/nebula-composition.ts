@@ -69,3 +69,9 @@ export function pageNebulaComposition() {
   }
   return pageComposition ?? emptyComposition;
 }
+
+// The Home can open on clear space. Interior views still need a recognizable nebula.
+const workspaceFallback = createNebulaComposition(10823);
+export function workspaceNebulaComposition(composition: readonly NebulaFormation[]) {
+  return composition.length ? composition : workspaceFallback;
+}

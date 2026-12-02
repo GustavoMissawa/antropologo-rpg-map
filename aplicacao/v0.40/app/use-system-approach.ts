@@ -30,6 +30,7 @@ type SystemReturn = {
   star: SpacePoint;
   bounds: GalaxyBounds;
   chrome: {node: HTMLElement; bounds: DOMRect}[];
+  skyBounds?: GalaxyBounds;
   reduced: false;
 };
 
@@ -40,6 +41,7 @@ type PdfReturn = {
   star: SpacePoint;
   cometBounds: GalaxyBounds;
   contentBounds: GalaxyBounds;
+  skyBounds?: GalaxyBounds;
   reduced: false;
 };
 
@@ -55,17 +57,23 @@ function takeSystemSnapshot(bookId: string): SystemReturn | null {
   const viewport = scene?.querySelector<HTMLElement>('.orbital-system-viewport');
   const star = viewport?.querySelector<SVGGraphicsElement>('.orbital-map-star')?.getScreenCTM?.();
   if (!scene || !viewport || !star || star.e < 0 || star.e > window.innerWidth || star.f < 0 || star.f > window.innerHeight) return null;
+  const skyBounds = workspaceSkyBounds();
   const chrome = [...(scene.closest('.rules-orbital')?.querySelectorAll<HTMLElement>(afterApproach) ?? [])]
     .map(node => ({node: node.cloneNode(true) as HTMLElement, bounds: node.getBoundingClientRect()}));
   return {
     direction: 'return', target: 'system', snapshot: viewport.cloneNode(true) as HTMLElement,
-    star: {x: star.e, y: star.f}, bounds: viewport.getBoundingClientRect(), chrome, reduced: false,
+    star: {x: star.e, y: star.f}, bounds: viewport.getBoundingClientRect(), chrome, skyBounds, reduced: false,
     approach: {bookId, active: true, frame: systemApproachAt(1)},
   };
 }
 
 function snapshotBounds({left, top, width, height}: DOMRect): GalaxyBounds {
   return {left, top, width, height};
+}
+
+function workspaceSkyBounds() {
+  const sky = document.querySelector('.orbital-workspace-universe');
+  return sky && !sky.hasAttribute('data-in-flight') ? snapshotBounds(sky.getBoundingClientRect()) : undefined;
 }
 
 function takePdfSnapshot(): PdfReturn | null {
@@ -78,7 +86,8 @@ function takePdfSnapshot(): PdfReturn | null {
   const headerBottom = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
   if (star.x < 0 || star.x > window.innerWidth || star.y < headerBottom || star.y > window.innerHeight) return null;
   return {
-    direction: 'return', target: 'pdfs', star, cometBounds, contentBounds: snapshotBounds(content.getBoundingClientRect()), reduced: false,
+    direction: 'return', target: 'pdfs', star, cometBounds, contentBounds: snapshotBounds(content.getBoundingClientRect()),
+    skyBounds: workspaceSkyBounds(), reduced: false,
     approach: {bookId: pdfFlightSeed, active: true, frame: systemApproachAt(1)},
   };
 }
@@ -151,6 +160,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     const duration = legacy && !pdf ? systemApproachDuration(width < 790, reduced) : galacticDuration(target, returning);
     const beacon = layer.querySelector<HTMLElement>('.orbital-flight-beacon');
     const backdrop = layer.querySelector<HTMLElement>('.orbital-flight-sky');
+    const workspaceSky = layer.closest('.main-wrap')?.querySelector<HTMLElement>('.orbital-workspace-universe');
     const destination = pdf ? null : layer.parentElement?.querySelector<HTMLElement>('.rules-orbital');
     const pdfContent = pdf ? layer.parentElement?.querySelector<HTMLElement>('.orbital-pdf-content') : null;
     const comet = pdf ? layer.closest('.main-wrap')?.querySelector<HTMLElement>('.comet-environment') : null;
@@ -254,6 +264,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     let start = 0;
     let lastTime = 0;
     let lastPaint = 0;
+    let lastSky = '';
     let slowFrames = 0;
     let lowerQuality = false;
 
@@ -272,8 +283,12 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
       // The rendered map is already present when the first destination light becomes visible.
       if (!returning && (progress === 0 || frame.arrivalStar > 0)) approach.paintSystem?.(seconds * frame.arrivalZoom);
       const finalSky = ramp(.945, 1, progress).toFixed(4);
-      destination?.style.setProperty('--galactic-arrival-sky', finalSky);
-      returnLayer?.style.setProperty('--galactic-arrival-sky', finalSky);
+      if (finalSky !== lastSky) {
+        lastSky = finalSky;
+        workspaceSky?.style.setProperty('--workspace-flight-opacity', finalSky);
+        destination?.style.setProperty('--galactic-arrival-sky', finalSky);
+        returnLayer?.style.setProperty('--galactic-arrival-sky', finalSky);
+      }
       const pursuit = pdf ? cometPursuitAt(progress) : null;
       if (chasedComet && pursuit) {
         // Use the same painted camera frame as the light, including when a frame is dropped.
@@ -411,6 +426,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
       resizeObserver?.disconnect();
       delete art.dataset.flightPaused;
       scene.style.transform = previousSceneTransform;
+      workspaceSky?.style.removeProperty('--workspace-flight-opacity');
       destination?.style.removeProperty('--galactic-arrival-sky');
       returnLayer?.replaceChildren();
     };
