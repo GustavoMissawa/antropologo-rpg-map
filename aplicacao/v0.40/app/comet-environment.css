@@ -21,7 +21,13 @@
   inset: var(--orbit-header) 0 auto;
   height: var(--comet-scene-height);
   pointer-events: none;
-  contain: strict;
+  contain: size layout style;
+}
+
+.comet-environment::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   background:
     radial-gradient(ellipse at 75% 45%, var(--comet-starlight), transparent 36%),
     radial-gradient(ellipse at 42% 60%, var(--comet-scatter), transparent 49%);
@@ -29,9 +35,15 @@
 }
 
 .comet-environment-canvas {
+  position: relative;
   display: block;
   inline-size: 100%;
-  block-size: 100%;
+  /* Soften the raster edges beyond the original scene rather than dimming
+     the tail across the lower half of its orbit. */
+  mask-image:
+    linear-gradient(to right, transparent, #0003 min(4%, 28px), #000d min(10%, 75px), #000 min(16%, 110px)),
+    linear-gradient(to bottom, #000 82%, #000d 88%, #0003 96%, transparent);
+  mask-composite: intersect;
 }
 
 .comet-workspace .orbital-workspace-heading {

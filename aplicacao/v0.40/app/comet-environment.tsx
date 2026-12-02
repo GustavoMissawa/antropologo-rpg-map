@@ -35,7 +35,9 @@ export function CometEnvironment({light, flight, origin}: {light: boolean; fligh
     function fit() {
       if (!backend || !width || !height) return;
       try {
-        backend.resize(cometFrame(width,height,dpr,quality));
+        const frame = cometFrame(width,height,dpr,quality);
+        backend.resize(frame);
+        if (canvas) canvas.style.blockSize = frame.drawHeight + 'px';
         layer.dataset.cometQuality = String(quality+1);
       } catch {
         degrade();
