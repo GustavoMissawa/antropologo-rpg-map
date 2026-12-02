@@ -263,12 +263,14 @@ test('O fundo galáctico repinta ambos os contextos com movimento reduzido', asy
   const previous = dimensions.map(([key]) => Object.getOwnPropertyDescriptor(Element.prototype, key));
   const prototype = window.HTMLCanvasElement.prototype;
   const getContext = prototype.getContext;
+  const canvasType = Object.getOwnPropertyDescriptor(window,'CanvasRenderingContext2D');
+  Object.defineProperty(window,'CanvasRenderingContext2D',{configurable:true,value:class {}});
   const globals = ['CanvasRenderingContext2D', 'WebGL2RenderingContext', 'devicePixelRatio'];
   const descriptors = globals.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
   globals.forEach((key, index) => Object.defineProperty(globalThis, key, {configurable: true, value: index === 2 ? 1 : class {}}));
   dimensions.forEach(([key, value]) => Object.defineProperty(Element.prototype, key, {
     configurable: true,
-    get() { return this.classList.contains('orbital-workspace-galaxy') ? value : 0; },
+    get() { return this.classList.contains('orbital-shared-galaxy') ? value : 0; },
   }));
   let webglDraws = 0, canvasDraws = 0;
   const webgl = new Proxy({}, {get(_, name) {
@@ -287,6 +289,8 @@ test('O fundo galáctico repinta ambos os contextos com movimento reduzido', asy
   prototype.getContext = kind => kind === 'webgl2' ? webgl : kind === '2d' ? canvas : null;
   t.after(() => {
     prototype.getContext = getContext;
+    if (canvasType) Object.defineProperty(window,'CanvasRenderingContext2D',canvasType);
+    else delete window.CanvasRenderingContext2D;
     dimensions.forEach(([key], index) => previous[index] ? Object.defineProperty(Element.prototype,key,previous[index]) : delete Element.prototype[key]);
     globals.forEach((key,index) => descriptors[index] ? Object.defineProperty(globalThis,key,descriptors[index]) : delete globalThis[key]);
   });
@@ -297,8 +301,9 @@ test('O fundo galáctico repinta ambos os contextos com movimento reduzido', asy
   const ui = await mountPlatform();
   try {
     const stage = ui.host.querySelector('.orbital-workspace-universe');
-    const surface = stage.querySelector('[data-galaxy-surface="webgl2"]');
-    const fallback = stage.querySelector('[data-galaxy-surface="canvas2d"]');
+    const galaxy = ui.host.querySelector('.orbital-shared-galaxy');
+    const surface = galaxy.querySelector('[data-galaxy-surface="webgl2"]');
+    const fallback = galaxy.querySelector('[data-galaxy-surface="canvas2d"]');
     assert.equal(stage.dataset.galaxyRenderer,'webgl2');
     assert.ok(webglDraws > 0);
 

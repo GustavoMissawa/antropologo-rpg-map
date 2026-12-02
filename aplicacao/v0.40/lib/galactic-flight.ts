@@ -86,6 +86,25 @@ export function galacticCamera(bounds: GalaxyBounds, anchor: WorldPoint, landing
   return {anchor, relativeEye, right, up, forward, principal, focal, depth};
 }
 
+/** Put the far end of the return path on the exact lens held by the workspace. */
+export function alignGalacticArrival(camera: GalacticCamera, planned: GalacticCamera,
+    settled: GalacticCamera, progress: number): GalacticCamera {
+  if (progress >= 1) return settled;
+  const align = ramp(.82, 1, progress);
+  if (align === 0) return camera;
+  const relativeEye: WorldPoint = [
+    camera.relativeEye[0] + (settled.relativeEye[0] - planned.relativeEye[0]) * align,
+    camera.relativeEye[1] + (settled.relativeEye[1] - planned.relativeEye[1]) * align,
+    camera.relativeEye[2] + (settled.relativeEye[2] - planned.relativeEye[2]) * align,
+  ];
+  return {...camera, relativeEye,
+    principal: {x: camera.principal.x + (settled.principal.x - planned.principal.x) * align,
+      y: camera.principal.y + (settled.principal.y - planned.principal.y) * align},
+    focal: camera.focal * (settled.focal / planned.focal) ** align,
+    depth: camera.depth * (settled.depth / planned.depth) ** align,
+  };
+}
+
 export function cameraEye(camera: GalacticCamera): WorldPoint {
   return [
     camera.anchor[0] + camera.relativeEye[0],

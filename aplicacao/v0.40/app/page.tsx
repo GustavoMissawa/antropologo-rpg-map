@@ -16,8 +16,8 @@ import { HomeDiceBackground } from './home-dice-background';
 import {PlatformHome,CharacterLibrary} from './platform-home';
 import {OrbitalHome} from './orbital-home';
 import {OrbitalBackdrop} from './orbital-backdrop';
-import {OrbitalWorkspaceGalaxy} from './orbital-workspace-galaxy';
 import {useSystemApproach} from './use-system-approach';
+import {pdfFlightSeed} from '../lib/galactic-flight';
 import {CometEnvironment} from './comet-environment';
 import {useOrbitalFirstSteps} from './use-orbital-first-steps';
 import type {FirstStepsZone} from '../lib/orbital-first-steps';
@@ -63,7 +63,8 @@ function PlatformApp(){
   const page=displayedRoute.page;
   const orbitalHome=page==='home'&&orbital;
   const {homeLayer,flightLayer,galaxyLayer,skipRef,systemApproach,departure,trackApproach,skipApproach}=
-    useSystemApproach(orbital,orbitalHome,appearance.value.mode==='light',appearance.value.nebulae);
+    useSystemApproach(orbital,orbitalHome,appearance.value.mode==='light',appearance.value.nebulae,
+      displayedRoute.page==='pdfs'?pdfFlightSeed:displayedRoute.page==='rules'?displayedRoute.bookId:undefined);
   const pdfFlight=departure?.target==='pdfs';
   const returning=departure?.direction==='return'?departure:null;
   const returningPdf=returning?.target==='pdfs'?returning:null;
@@ -338,8 +339,11 @@ function PlatformApp(){
     <a className="skip-link" href="#main" onClick={event=>{event.preventDefault();mainRef.current?.focus();}}>Pular para o conteúdo</a>
     <div className={'main-wrap'+(page==='home'?' is-home':page==='sheet'?' is-sheet':'')+(contextBook?.visuals?.areas.mainBackground?.assetId?' has-system-main-background':'')+(cometEnvironment?' comet-workspace':'')}>
       {orbital&&(page!=='home'||returning)&&<div className="orbital-workspace-universe" data-in-flight={departure?.direction}
-        data-planetary={((page==='rules'&&!!activeRulebookId)||returning?.target==='system')||undefined}
-        style={returning?.skyBounds} aria-hidden="true"><OrbitalBackdrop workspace/><OrbitalWorkspaceGalaxy/></div>}
+        style={returning?.skyBounds} aria-hidden="true"><OrbitalBackdrop workspace/></div>}
+      {orbital&&<div ref={galaxyLayer} className="orbital-galaxy orbital-shared-galaxy" aria-hidden="true">
+        <canvas data-galaxy-surface="webgl2"/>
+        <canvas data-galaxy-surface="canvas2d"/>
+      </div>}
       {cometEnvironment&&<CometEnvironment light={appearance.value.mode==='light'} flight={pdfFlight}
         origin={returningPdf?.cometBounds}/>}
       {contextBook&&<SystemMainBackground book={contextBook} state={visualState}/>}
@@ -363,10 +367,6 @@ function PlatformApp(){
 
       {(orbitalHome||departure)&&<div ref={flightLayer} className={departure?'orbital-stage orbital-flight':'orbital-stage'} data-direction={departure?.direction} data-flight-target={departure?.target}>
         {departure&&<div className="orbital-flight-sky" aria-hidden="true"/>}
-        <div ref={galaxyLayer} className="orbital-galaxy" aria-hidden="true">
-          <canvas data-galaxy-surface="webgl2"/>
-          <canvas data-galaxy-surface="canvas2d"/>
-        </div>
         <div ref={homeLayer} className={'orbital-stage-home'+(departure?.direction==='forward'?' orbital-home-departure':'')}
           inert={!!departure} aria-hidden={!!departure||undefined} style={departure?.direction==='forward'?departure.bounds:undefined}>
           <OrbitalHome {...homeActions} departing={departure?.direction==='forward'}

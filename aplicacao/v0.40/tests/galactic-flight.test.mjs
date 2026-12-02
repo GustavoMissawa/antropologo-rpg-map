@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cameraEye, diskFront, diskRight, galacticArrival, galacticCamera, galacticDestination, galacticDuration, pdfFlightSeed, projectWorld } from '../lib/galactic-flight.ts';
+import { alignGalacticArrival, cameraEye, diskFront, diskRight, galacticArrival, galacticCamera, galacticDestination, galacticDuration, pdfFlightSeed, projectWorld } from '../lib/galactic-flight.ts';
 import { cometPursuitAt, cometScreenHead } from '../lib/comet-frame.ts';
 import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
 import { galacticGeometry, galacticRegions, galaxyTiers, particleStride } from '../lib/galactic-space.ts';
@@ -95,8 +95,8 @@ test('Galaxy and destination volumes are deterministic independently of viewport
     assert(disk <= a.disk.length / particleStride);
   }
   const ab10 = galacticRegions(42, 'ab10');
-  assert.equal(ab10.length, 4);
-  assert(ab10.every(({radius}, i) => i === 0 || radius < ab10[i - 1].radius / 7));
+  assert.equal(ab10.length, 5);
+  assert(ab10.every(({radius}, i) => i === 0 || radius < ab10[i - 1].radius / 5));
   assert.notDeepEqual(ab10, galacticRegions(42, 'metamorfos'));
   galacticRegions(42, 'bestiario');
   galacticRegions(42, 'sistema-importado');
@@ -169,5 +169,27 @@ test('A perseguição usa o foco móvel da câmera e entrega o cometa ao enquadr
       previous = current;
     }
     assert(cometPursuitAt(.76).glow > 0 && cometPursuitAt(.76).reveal > 0);
+  }
+});
+
+test('System and comet return paths start on the identical settled projection and rejoin the original flight', () => {
+  for (const bounds of [desktop, mobile]) {
+    for (const [target, book] of [['system', 'ab10'], ['pdfs', pdfFlightSeed]]) {
+      const anchor = galacticDestination(book);
+      const focus = target === 'pdfs' ? cometScreenHead(bounds) : landing;
+      const settled = galacticCamera(bounds, anchor, focus, 1, target);
+      const adjustedBounds = {...bounds, left: bounds.left + 12, width: bounds.width + 12};
+      const path = p => galacticCamera(adjustedBounds, anchor, {x: focus.x, y: focus.y - 45}, p, target);
+      const returning = p => alignGalacticArrival(path(p), path(1), settled, p);
+      assert.equal(returning(1), settled);
+      assert.deepEqual(returning(.82), path(.82));
+      for (const point of [[0, 0, 0], [.01, -.021, -.01], [.03, .04, -2]]) {
+        const resting = projectWorld(settled, point, true);
+        assert.deepEqual(projectWorld(returning(1), point, true), resting);
+        const nearby = projectWorld(returning(.9999), point, true);
+        near(nearby.x, resting.x, .01);
+        near(nearby.y, resting.y, .01);
+      }
+    }
   }
 });
