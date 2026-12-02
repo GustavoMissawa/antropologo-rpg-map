@@ -254,7 +254,7 @@ function OrbitalScene({destination, phase, dieActivation, restoringFocus, onSele
         )}
       </svg>
       <nav className="orbital-navigation" aria-label="Navegação orbital">
-        {DESTINATIONS.map(({id, label, icon: Icon, angle, action}) => {
+        {DESTINATIONS.map(({id, label, icon: Icon, angle}) => {
           const point = orbitPoint(angle);
           return (
             <button

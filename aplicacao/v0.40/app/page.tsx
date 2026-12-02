@@ -8,7 +8,7 @@ import { ContentExportDialog } from './content-export';
 import { ContentImportReceipt,contentDragOver,contentDrop } from './content-import';
 import { readContentFile,importReceipt,SHEET_FILE_ACCEPT,type ImportedContent } from '../lib/content-file';
 import type {OrbitalDestination} from '../lib/orbital-navigation';
-import {orbitalEntryRoute, parsePlatformHash, platformHistoryEntry, platformHref, routeArea, routeForStyle, sectionRoute, type PlatformJourney, type PlatformRoute} from '../lib/platform-navigation';
+import {orbitalEntryRoute, parsePlatformHash, platformHistoryEntry, platformHref, routeArea, routeForStyle, sectionRoute, type PlatformRoute} from '../lib/platform-navigation';
 import { SITE_VERSION } from '../lib/site-version';
 import {requestJson} from '../lib/browser-request';
 import {pdfsResponse,mergePdfCatalog} from '../lib/api-responses';
@@ -26,12 +26,11 @@ import {useContentReveal} from './use-content-reveal';
 import {openPlatformSession} from '../lib/platform-session';
 import {resolveSystemContext,type PlatformPage} from '../lib/platform-context';
 import { PlatformLogo } from './platform-brand';
-import { SHEET_DIE_PATHS } from '../lib/sheet-die-paths';
 import { deferEditor } from './deferred-editor';
 import { RulesLibrary } from './rules-library';
 import { PlayerSpaceProvider, ProfileControl, RPGCalendar, TestNotice, usePlayer } from './player-space';
-import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, CircleHelp, Copy, Dices, Download, ExternalLink, FilePlus2, FileText, FolderOpen, GripVertical, Home, Layers3, LockKeyhole, Menu, MoreHorizontal, Pencil, Plus, Search, Shield, Sparkles, Trash2, Upload, UserRound, X, Eye, Settings2, CheckCircle2, CalendarDays, Compass } from 'lucide-react';
-import { makeSheet, parseSheet, copySheet, bindSheetToRulebook, syncSheetSystem, characterFromRulebook, withRulebookSheetTemplate, AB10_RULEBOOK_ID, uid, makeAB10Rulebook, addRulebook, type Rulebook, type Sheet, type PDF } from '../lib/model';
+import { ArrowLeft, ArrowRight, Check, CircleHelp, Download, ExternalLink, FileText, FolderOpen, Layers3, Plus, Search, Shield, Sparkles, Trash2, Upload, UserRound, X, Eye, CheckCircle2 } from 'lucide-react';
+import { makeSheet, copySheet, bindSheetToRulebook, syncSheetSystem, characterFromRulebook, withRulebookSheetTemplate, AB10_RULEBOOK_ID, uid, makeAB10Rulebook, addRulebook, type Rulebook, type Sheet, type PDF } from '../lib/model';
 
 type Page=PlatformPage;
 type TemplateWorkspace={bookId:string;bookName:string;sheet:Sheet;baseline:string|null};
@@ -45,7 +44,6 @@ const date=(v:string)=>new Date(v).toLocaleDateString('pt-BR',{day:'2-digit',mon
 const size=(bytes:number)=>bytes<1048576?`${Math.ceil(bytes/1024)} KB`:`${(bytes/1048576).toFixed(1)} MB`;
 function IconButton({label,children,...props}:{label:string;children:ReactNode;[k:string]:any}){return <button type="button" title={label} aria-label={label} className="icon-button" {...props}>{children}</button>;}
 function Modal({title,children,onClose,wide=false,className=''}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean;className?:string}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();},[]);return <dialog ref={ref} className={'modal '+(wide?'wide ':'')+className} aria-label={title} onCancel={event=>{event.preventDefault();onClose();}} onClick={e=>{if(e.target===ref.current)onClose();}}><div className="modal-head"><h2>{title}</h2><IconButton label="Fechar janela" onClick={onClose}><X size={20}/></IconButton></div>{children}</dialog>;}
-function Die({small=false}:{small?:boolean}){return <svg className={small?'die small':'die'} viewBox="0 0 200 200" fill="none" aria-hidden="true"><path d={SHEET_DIE_PATHS[20]}/><text x="97" y="121" textAnchor="middle" style={{fontSize:20}}>20</text></svg>;}
 
 export default function App(){
   return <PlayerSpaceProvider><PlatformApp/></PlayerSpaceProvider>;
@@ -58,7 +56,6 @@ function PlatformApp(){
   const orbital=style==='orbital';
   const [route,setRoute]=useState<PlatformRoute>({page:'home'});
   const locationRoute=useRef<PlatformRoute>(route);
-  const [journey,setJourney]=useState<PlatformJourney|null>(null);
   const displayedRoute=routeForStyle(route,style);
   const page=displayedRoute.page;
   const orbitalHome=page==='home'&&orbital;
@@ -113,9 +110,8 @@ function PlatformApp(){
     if(timer.current)clearTimeout(timer.current);
     timer.current=setTimeout(()=>setToast(''),4500);
   },[]);
-  const applyRoute=useCallback((next:PlatformRoute, animate:boolean, activate=false, travel=false)=>{
+  const applyRoute=useCallback((next:PlatformRoute, activate=false, travel=false)=>{
     trackApproach(locationRoute.current,next,travel);
-    setJourney(animate?{from:locationRoute.current,to:next}:null);
     locationRoute.current=next;
     setReceipt('');
     setViewingPdf(null);
@@ -133,7 +129,7 @@ function PlatformApp(){
     else window.history.pushState(state,'',hash);
     historyHash.current=hash;
     const previous=locationRoute.current;
-    applyRoute(next,!replace,activate,travel);
+    applyRoute(next,activate,travel);
     const inBook=previous.page==='rules'&&next.page==='rules'&&previous.bookId&&previous.bookId===next.bookId;
     if(!replace&&!inBook)window.scrollTo({top:0,behavior:'instant'});
     return true;
@@ -213,7 +209,7 @@ function PlatformApp(){
       historyHash.current=hash;
       if(entry)historyIndex.current=entry.index;
       else window.history.replaceState({...window.history.state,antropologoRoute:{document:historyDocument.current,index:++historyIndex.current}},'',hash);
-      applyRoute(parsePlatformHash(hash)??{page:'home'},false);
+      applyRoute(parsePlatformHash(hash)??{page:'home'});
     };
     window.addEventListener('hashchange',sync);
     window.addEventListener('popstate',sync);
