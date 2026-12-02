@@ -16,6 +16,7 @@ import { HomeDiceBackground } from './home-dice-background';
 import {PlatformHome,CharacterLibrary} from './platform-home';
 import {OrbitalHome} from './orbital-home';
 import {OrbitalBackdrop} from './orbital-backdrop';
+import {OrbitalWorkspaceGalaxy} from './orbital-workspace-galaxy';
 import {useSystemApproach} from './use-system-approach';
 import {CometEnvironment} from './comet-environment';
 import {useOrbitalFirstSteps} from './use-orbital-first-steps';
@@ -337,7 +338,7 @@ function PlatformApp(){
     <a className="skip-link" href="#main" onClick={event=>{event.preventDefault();mainRef.current?.focus();}}>Pular para o conteúdo</a>
     <div className={'main-wrap'+(page==='home'?' is-home':page==='sheet'?' is-sheet':'')+(contextBook?.visuals?.areas.mainBackground?.assetId?' has-system-main-background':'')+(cometEnvironment?' comet-workspace':'')}>
       {orbital&&(page!=='home'||returning)&&<div className="orbital-workspace-universe" data-in-flight={departure?.direction}
-        style={returning?.skyBounds} aria-hidden="true"><OrbitalBackdrop workspace/></div>}
+        style={returning?.skyBounds} aria-hidden="true"><OrbitalBackdrop workspace/><OrbitalWorkspaceGalaxy/></div>}
       {cometEnvironment&&<CometEnvironment light={appearance.value.mode==='light'} flight={pdfFlight}
         origin={returningPdf?.cometBounds}/>}
       {contextBook&&<SystemMainBackground book={contextBook} state={visualState}/>}
