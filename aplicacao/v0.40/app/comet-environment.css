@@ -23,8 +23,8 @@
   pointer-events: none;
   contain: strict;
   background:
-    radial-gradient(ellipse at 76% 42%, var(--comet-starlight), transparent 58%),
-    radial-gradient(ellipse at 33% 55%, var(--comet-scatter), transparent 68%);
+    radial-gradient(ellipse at 75% 45%, var(--comet-starlight), transparent 36%),
+    radial-gradient(ellipse at 42% 60%, var(--comet-scatter), transparent 49%);
   mask-image: linear-gradient(to bottom, transparent, #000 17%, #000 62%, #0007 84%, transparent);
 }
 

@@ -356,6 +356,9 @@ test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camad
       await clickButton(nav(ui.host), 'PDFs');
       const comet = ui.host.querySelector('.comet-environment');
       const content = ui.host.querySelector('.orbital-pdf-content');
+      const workspace = ui.host.querySelector('.orbital-workspace-universe');
+      assert.equal(workspace.dataset.inFlight,'forward');
+      assert.equal(workspace.style.getPropertyValue('--workspace-flight-opacity'),'0.0000');
       assert.equal(window.location.hash, '#pdfs');
       assert.equal(ui.host.querySelector('.orbital-flight').dataset.flightTarget, 'pdfs');
       assert(content.hasAttribute('inert'));
@@ -367,9 +370,12 @@ test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camad
       assert.equal(ui.host.querySelector('.comet-environment'), comet);
       assert.equal(ui.host.querySelector('.orbital-pdf-content'), content);
       assert(!content.hasAttribute('inert'));
+      assert(!workspace.hasAttribute('data-in-flight'));
+      assert.equal(workspace.style.getPropertyValue('--workspace-flight-opacity'),'');
       await waitFor(()=>document.activeElement===content.querySelector('h1'));
       const settledComet = new window.DOMRect(8, 34, 1000, 550);
       comet.getBoundingClientRect = () => settledComet;
+      workspace.getBoundingClientRect = () => new window.DOMRect(0, 78, 1000, 660);
       content.getBoundingClientRect = () => new window.DOMRect(18, 110, 964, 545);
       const queued = new Map();
       let frameId = 1_000_000;
@@ -384,6 +390,10 @@ test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camad
       await clickButton(ui.host,'Voltar ao ANTROPOLOGO');
       assert.equal(window.location.hash, '#inicio');
       assert.equal(ui.host.querySelector('.orbital-flight')?.dataset.direction, 'return');
+      assert.equal(ui.host.querySelector('.orbital-workspace-universe'),workspace);
+      assert.equal(workspace.dataset.inFlight,'return');
+      assert.equal(workspace.style.top,'78px');
+      assert.equal(workspace.style.getPropertyValue('--workspace-flight-opacity'),'1.0000');
       assert.equal(ui.host.querySelector('.comet-environment'), comet);
       assert.deepEqual([comet.style.left, comet.style.top, comet.style.width, comet.style.height], ['8px','34px','1000px','550px']);
       assert.deepEqual([content.style.left, content.style.top, content.style.width, content.style.height], ['18px','110px','964px','545px']);
@@ -402,13 +412,16 @@ test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camad
       const landing = cometScreenHead(settledComet);
       const anchor = galacticDestination(pdfFlightSeed);
       let lastHeadDistance = 0;
-      for (const progress of [.83, .74, .58, .48, .36, .06]) {
+      for (const progress of [.98, .83, .74, .58, .48, .36, .06]) {
         const elapsed = (1 - progress) * 3400;
         const callbacks = [...queued.values()];
         queued.clear();
         assert(callbacks.length > 0, 'o quadro de retorno foi agendado');
         await act(async()=>callbacks.forEach(callback => callback(clock.startTime + elapsed)));
         const pursuit = cometPursuitAt(progress);
+        const skyOpacity = Number(workspace.style.getPropertyValue('--workspace-flight-opacity'));
+        if (progress > .945) assert(skyOpacity > 0 && skyOpacity < 1);
+        else assert.equal(skyOpacity,0);
         assert(sceneAnimations.every(animation => animation.paused && Math.abs(animation.currentTime - elapsed) < .01));
         const camera = galacticCamera(disk, anchor, landing, progress, 'pdfs');
         const focus = projectWorld(camera, [0, 0, 0], true);
@@ -431,6 +444,7 @@ test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camad
       }
       await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
       assert(!ui.host.querySelector('.comet-environment'));
+      assert(!ui.host.querySelector('.orbital-workspace-universe'));
       assert(!ui.host.querySelector('.orbital-flight'));
       await act(async()=>window.history.back());
       await waitFor(()=>ui.host.querySelector('.orbital-pdf-content'));

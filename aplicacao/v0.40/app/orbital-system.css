@@ -36,7 +36,7 @@
 .app-shell.orbital-home-mode:has(.orbital-stage[data-galaxy-renderer]) .main-wrap::after { content: none; }
 .rules-orbital.orbital-galaxy-return { position: fixed; z-index: 2; }
 .rules-orbital.orbital-galaxy-return::before {
-  background: var(--orbit-atmosphere), var(--orbit-horizon);
+  background: radial-gradient(ellipse 58% 60% at 68% 48%, var(--system-sky-lift), transparent 82%);
   opacity: var(--galactic-arrival-sky, 1);
   transition: none;
 }
@@ -117,10 +117,7 @@
   inset: var(--platform-header-height, 65px) 0 0;
   z-index: -1;
   pointer-events: none;
-  /* Preserve the system's ambient lift without hiding the shared orbital sky. */
-  background: radial-gradient(ellipse 58% 60% at 68% 48%, var(--system-sky-lift), transparent 82%),
-    linear-gradient(90deg, color-mix(in srgb, var(--orbit-sky-start) 24%, transparent),
-      transparent 50%, color-mix(in srgb, var(--orbit-sky-end) 22%, transparent));
+  background: radial-gradient(ellipse 58% 60% at 68% 48%, var(--system-sky-lift), transparent 82%);
   opacity: 0;
   transition: opacity 450ms var(--system-motion);
 }

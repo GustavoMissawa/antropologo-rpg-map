@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {appearanceBootstrap, parseAppearance} from '../lib/appearance.ts';
 import {createOrbitalStars} from '../lib/orbital-sky.ts';
-import {createNebulaComposition, pageNebulaComposition} from '../lib/nebula-composition.ts';
+import {createNebulaComposition, pageNebulaComposition, workspaceNebulaComposition} from '../lib/nebula-composition.ts';
 import {createNebulaMaterial, tintNebulaPixels} from '../lib/nebula-material.ts';
-import {act, clickButton, mountPlatform, preferences} from './helpers/platform-dom.mjs';
+import {act, clickButton, mountPlatform, preferences, waitFor} from './helpers/platform-dom.mjs';
 
 test('Preferências antigas ativam as nebulosas; desligar é independente da migração de cores', () => {
   for (const value of [null, {}, {nebulae:'false'}, {nebulae:0}, {secondary:'#47D5D8'}]) assert.equal(parseAppearance(value).nebulae, true);
@@ -112,7 +112,22 @@ test('O interruptor persiste sem recriar estrelas, dado ou disco e sobrevive a c
     await clickButton(dialog,'Pronto');
     await clickButton(ui.host.querySelector('.orbital-navigation'),'Agenda');
     assert.equal(window.location.hash,'#agenda');
-    assert.equal(ui.host.querySelector('.orbital-backdrop'),null,'efeitos encerrados ao sair da Home');
+    assert.equal(sky.isConnected,false,'o céu exclusivo da Home é desmontado');
+    const workspace=ui.host.querySelector('.orbital-workspace-universe');
+    assert.equal(workspace.querySelectorAll('.orbital-sky-star').length,290);
+    assert.match(workspace.querySelector('circle').getAttribute('cx'),/%$/);
+    assert.ok(workspace.querySelectorAll('.cosmic-nebula').length > 0);
+
+    for (const [route, selector] of [
+      ['#pdfs','.comet-environment'], ['#regras','.orbital-system-catalog'],
+      ['#regras/ab10','.orbital-system-viewport'], ['#ficha','.orbital-character-index'],
+    ]) {
+      await act(async()=>{window.location.hash=route;});
+      await waitFor(()=>ui.host.querySelector(selector));
+      assert.equal(ui.host.querySelector('.orbital-workspace-universe'),workspace);
+      assert.equal(workspace.getAttribute('aria-hidden'),'true');
+      assert(!workspace.hasAttribute('data-in-flight'));
+    }
   } finally {
     await ui.close();localStorage.clear();sessionStorage.clear();
     await preferences({motionReduced:false});
@@ -230,4 +245,15 @@ test('O híbrido modifica uma fração do material da família predominante', ()
     assert.ok(delta / full.length < 12);
   }
   assert.equal(checked.size, 4);
+});
+
+test('Os módulos reaproveitam a nebulosa da Home diante de uma composição vazia ou povoada', () => {
+  const home = createNebulaComposition(10823);
+  assert.equal(workspaceNebulaComposition(home),home);
+  const clear = createNebulaComposition(2041);
+  assert.deepEqual(clear,[]);
+  const fallback = workspaceNebulaComposition(clear);
+  assert.equal(fallback,workspaceNebulaComposition([]));
+  assert.equal(fallback.length,1);
+  assert.equal(fallback[0].family,'filament');
 });

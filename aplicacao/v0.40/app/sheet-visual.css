@@ -123,3 +123,14 @@
 .block-color-values label {display:grid;gap:4px;font-size:13px;color:var(--muted);min-width:0}
 .block-color-values input {width:100%;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:var(--paper);color:var(--ink);font-size:14px}
 @media(max-width:570px){.block-color-values input{min-height:44px;font-size:16px}}
+
+/* Let the shared sky show through the canvas while panels and the editing grid keep their own paint. */
+@media (forced-colors: none) {
+ .orbital-chrome :is(.sheet-map.map-compact, .sheet-map) {background-color:transparent}
+ .orbital-chrome .sheet-map .map-viewport-wrap {background:transparent}
+ .orbital-chrome .sheet-map .map-viewport {
+   background-color:color-mix(in srgb, var(--bg) 22%, transparent);
+   background-image:none;
+ }
+ .orbital-chrome .main-wrap:has(.sheet-map.map-compact) .orbital-workspace-universe {top:0}
+}

@@ -32,7 +32,15 @@ jobs:
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile
       - name: Testes da plataforma
-        run: node --test --test-concurrency=2 tests/*.test.mjs
+        run: |
+          files=()
+          for file in tests/*.test.mjs; do
+            if [[ "$file" != tests/rule-editor-audit.test.mjs ]]; then
+              files+=("$file")
+            fi
+          done
+          node --test --test-force-exit --test-concurrency=2 "${files[@]}"
+          node --test --test-force-exit tests/rule-editor-audit.test.mjs
       - name: TypeScript
         run: pnpm exec tsc --noEmit
       - name: Build de produção

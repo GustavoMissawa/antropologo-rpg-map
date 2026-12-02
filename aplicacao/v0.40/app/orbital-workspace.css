@@ -29,6 +29,7 @@
 .orbital-chrome:not(.orbital-home-mode) .main-wrap {
   position: relative;
   isolation: isolate;
+  min-height: 100svh;
 }
 
 /* All orbital workspaces reuse the Home's deterministic sky and nebulae.
@@ -40,9 +41,8 @@
 
 .orbital-workspace-universe {
   position: absolute;
-  inset: var(--orbit-header) 0 auto;
-  width: 100%;
-  height: clamp(640px, 98svh, 980px);
+  inset: var(--orbit-header) 0 0;
+  max-height: min(98svh, 980px);
   z-index: -3;
   overflow: clip;
   pointer-events: none;
@@ -53,25 +53,49 @@
 }
 
 .orbital-workspace-universe .orbital-backdrop {
-  inset: 0 auto 0 50%;
-  height: 100%;
+  inset: 0;
+  width: 100%;
+  transform: none;
+  mask-image: none;
 }
 
-/* The flight renderer owns the sky until its handoff is complete. */
-.orbital-workspace-universe[data-in-flight='true'] { opacity: 0; }
+/* Blend the interior sky during the last leg of the existing camera path. */
+.orbital-workspace-universe[data-in-flight='forward'] { opacity: var(--workspace-flight-opacity, 0); }
+.orbital-workspace-universe[data-in-flight='return'] {
+  position: fixed;
+  inset: var(--orbit-header) 0 0;
+  opacity: var(--workspace-flight-opacity, 1);
+}
+.orbital-workspace-universe[data-in-flight] .orbital-sky-star { animation-play-state: paused; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .orbital-workspace-universe:not([data-in-flight]) {
-    animation: orbital-workspace-sky-arrival 480ms ease-out both;
-  }
-  @keyframes orbital-workspace-sky-arrival {
-    from { opacity: 0; }
-    to { opacity: 1; }
+.orbital-workspace-universe .orbital-nebulae {
+  mask-image: radial-gradient(ellipse 26% 38% at 39% 35%, #0005, #000 100%);
+}
+.orbital-workspace-universe .cosmic-nebula {
+  --nebula-span: 62vw;
+  opacity: var(--nebula-strength);
+}
+.orbital-workspace-universe .cosmic-nebula[data-anchor='north'] { --nebula-left: 30%; --nebula-top: 18%; }
+.orbital-workspace-universe .cosmic-nebula[data-anchor='northeast'] { --nebula-left: 84%; --nebula-top: 18%; }
+.orbital-workspace-universe .cosmic-nebula[data-anchor='east'] { --nebula-left: 86%; --nebula-top: 56%; }
+.orbital-workspace-universe .orbital-backdrop[data-nebula-count='1'] .cosmic-nebula {
+  --nebula-left: 79%;
+  --nebula-top: 54%;
+  --nebula-span: 53vw;
+}
+:root[data-mode='light'] .orbital-workspace-universe .orbital-backdrop {
+  --sky-star-ink: color-mix(in srgb, var(--orbit-node-accent) 76%, transparent);
+}
+@media (max-width: 740px) {
+  .orbital-workspace-universe .cosmic-nebula { --nebula-span: 112vw; }
+  .orbital-workspace-universe .orbital-backdrop[data-nebula-count='1'] .cosmic-nebula {
+    --nebula-left: 76%;
+    --nebula-top: 51%;
+    --nebula-span: 95vw;
   }
 }
-
-@media (max-width: 640px) {
-  .orbital-workspace-universe { height: clamp(520px, 86svh, 790px); }
+@media (forced-colors: active) {
+  .orbital-workspace-universe { display: none; }
 }
 
 .orbital-chrome #main:not([data-workspace='home']) {
