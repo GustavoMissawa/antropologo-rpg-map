@@ -20,7 +20,7 @@ export function OrbitalBackdrop({workspace = false}: {workspace?: boolean}) {
   useEffect(() => {
     const sky = nebulae.current;
     if (!composition?.length || !sky) return;
-    const stage = sky.closest('.orbital-stage');
+    const stage = sky.closest('.orbital-stage, .orbital-workspace-universe');
     let dispose: (() => void) | undefined;
     const sync = () => {
       if (stage?.hasAttribute('data-galaxy-renderer')) {
