@@ -1,8 +1,7 @@
 name: Validar fundos orbitais compartilhados
 
 on:
-  push:
-    branches: [dev/fundos-orbitais-compartilhados]
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -33,7 +32,7 @@ jobs:
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile
       - name: Testes da plataforma
-        run: node --test tests/*.test.mjs
+        run: node --test --test-concurrency=2 tests/*.test.mjs
       - name: TypeScript
         run: pnpm exec tsc --noEmit
       - name: Build de produção
