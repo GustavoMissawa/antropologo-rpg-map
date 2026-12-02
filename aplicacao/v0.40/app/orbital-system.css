@@ -117,8 +117,10 @@
   inset: var(--platform-header-height, 65px) 0 0;
   z-index: -1;
   pointer-events: none;
+  /* Preserve the system's ambient lift without hiding the shared orbital sky. */
   background: radial-gradient(ellipse 58% 60% at 68% 48%, var(--system-sky-lift), transparent 82%),
-    var(--orbit-atmosphere), var(--orbit-horizon);
+    linear-gradient(90deg, color-mix(in srgb, var(--orbit-sky-start) 24%, transparent),
+      transparent 50%, color-mix(in srgb, var(--orbit-sky-end) 22%, transparent));
   opacity: 0;
   transition: opacity 450ms var(--system-motion);
 }
