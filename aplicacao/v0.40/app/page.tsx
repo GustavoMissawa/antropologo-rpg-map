@@ -44,7 +44,7 @@ const SheetMap = deferEditor(() => import('./sheet-map.tsx').then(module => modu
 const date=(v:string)=>new Date(v).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'});
 const size=(bytes:number)=>bytes<1048576?`${Math.ceil(bytes/1024)} KB`:`${(bytes/1048576).toFixed(1)} MB`;
 function IconButton({label,children,...props}:{label:string;children:ReactNode;[k:string]:any}){return <button type="button" title={label} aria-label={label} className="icon-button" {...props}>{children}</button>;}
-function Modal({title,children,onClose,wide=false,className=''}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean;className?:string}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();},[]);return <dialog ref={ref} className={'modal '+(wide?'wide ':'')+className} aria-label={title} onCancel={onClose} onClick={e=>{if(e.target===ref.current)onClose();}}><div className="modal-head"><h2>{title}</h2><IconButton label="Fechar janela" onClick={onClose}><X size={20}/></IconButton></div>{children}</dialog>;}
+function Modal({title,children,onClose,wide=false,className=''}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean;className?:string}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();},[]);return <dialog ref={ref} className={'modal '+(wide?'wide ':'')+className} aria-label={title} onCancel={event=>{event.preventDefault();onClose();}} onClick={e=>{if(e.target===ref.current)onClose();}}><div className="modal-head"><h2>{title}</h2><IconButton label="Fechar janela" onClick={onClose}><X size={20}/></IconButton></div>{children}</dialog>;}
 function Die({small=false}:{small?:boolean}){return <svg className={small?'die small':'die'} viewBox="0 0 200 200" fill="none" aria-hidden="true"><path d={SHEET_DIE_PATHS[20]}/><text x="97" y="121" textAnchor="middle" style={{fontSize:20}}>20</text></svg>;}
 
 export default function App(){
@@ -256,8 +256,31 @@ function PlatformApp(){
     const draft=bindSheetToRulebook(copySheet(book.sheetTemplate),book);
     setTemplateDraft({bookId:book.id,bookName:book.name,sheet:draft,baseline:JSON.stringify(draft)});
   },[templateDraft,sheetView,rulebooks]);
-  async function loadPdfs(){setPdfLoading(true);setPdfError('');try{const remote=pdfsResponse(await requestJson('/api/library'));setPdfs(current=>mergePdfCatalog(remote,current));}catch{setPdfError('Não foi possível carregar a biblioteca. Tente novamente.');}finally{setPdfLoading(false);}}
-  useEffect(()=>{loadPdfs();},[]);
+  const pdfCatalogRequest=useRef(0);
+  const pdfUpload=useRef<symbol|null>(null);
+  const pdfUrls=useRef(new Set<string>());
+  async function loadPdfs(){
+    const request=++pdfCatalogRequest.current;
+    setPdfLoading(true);setPdfError('');
+    try{
+      const remote=pdfsResponse(await requestJson('/api/library'));
+      if(request===pdfCatalogRequest.current)setPdfs(current=>mergePdfCatalog(remote,current));
+    }catch{
+      if(request===pdfCatalogRequest.current)setPdfError('Não foi possível carregar a biblioteca. Tente novamente.');
+    }finally{
+      if(request===pdfCatalogRequest.current)setPdfLoading(false);
+    }
+  }
+  useEffect(()=>{
+    const urls=pdfUrls.current;
+    void loadPdfs();
+    return ()=>{
+      pdfCatalogRequest.current++;
+      pdfUpload.current=null;
+      for(const url of urls)URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  },[]);
   function updateEditorSheet(fn:(s:Sheet)=>Sheet){
     const update=(value:Sheet)=>({...fn(syncSheetSystem(value,rulebooks)),updatedAt:new Date().toISOString()});
     if(visibleTemplate)setTemplateDraft(current=>current?{...current,sheet:update(current.sheet)}:current);
@@ -302,8 +325,33 @@ function PlatformApp(){
   function openModal(m:typeof modal){setFormError('');setPdfFile(null);setPdfTitle('');if(m==='new')setNewSystemId(contextId||'');setModal(m);}
   function newCharacter(book?:Rulebook){openModal('new');if(book){setNewSystemId(book.id);setContextId(book.id);}}
   function createCharacter(e:React.FormEvent<HTMLFormElement>){e.preventDefault();try{const data=new FormData(e.currentTarget),name=String(data.get('name')),player=String(data.get('player')),system=newSystemId?rulebooks.find(b=>b.id===newSystemId):undefined;if(newSystemId&&!system)throw new Error('O sistema selecionado não está disponível. Escolha outro.');const next=system?(system.sheetTemplate?characterFromRulebook(system,name,player):bindSheetToRulebook(makeSheet(name,player),system)):makeSheet(name,player);setModal(null);replaceTemplateWorkspace(()=>{if(!navigate({page:'sheet',editor:{kind:'character',id:next.id}}))return;setTemplateDraft(null);setSheet(next);setPreview(false);if(system)setContextId(system.id);notify(system?.sheetTemplate?'Personagem criado com uma cópia independente do modelo.':system?'Ficha criada com os dados de '+system.name+'.':'Ficha criada. Adicione seu primeiro bloco.');});}catch(e){setFormError((e as Error).message);}}
-  async function uploadPdf(e:React.FormEvent<HTMLFormElement>){e.preventDefault();if(!pdfFile){setFormError('Selecione um arquivo PDF.');return;}if(pdfFile.size>20*1024*1024){setFormError('O limite é de 20 MB por PDF.');return;}const data=new FormData(e.currentTarget);setBusy(true);setFormError('');try{if(await pdfFile.slice(0,5).text()!=='%PDF-')throw new Error('O arquivo selecionado não é um PDF válido.');const title=String(data.get('title')||'').trim();if(!title)throw new Error('Informe o título do material.');const pdf:PDF={id:uid(),title,category:String(data.get('category')||'Outros'),description:String(data.get('description')||''),filename:pdfFile.name,size:pdfFile.size,createdAt:new Date().toISOString(),url:URL.createObjectURL(pdfFile)};setPdfs(old=>[pdf,...old]);setModal(null);setQuery('');setCategory('Todos');notify('PDF disponível apenas nesta página de teste.');}catch(e){setFormError((e as Error).message);}finally{setBusy(false);}}
-  function removePdf(pdf:PDF){if(pdf.url)URL.revokeObjectURL(pdf.url);setPdfs(old=>old.filter(p=>p.id!==pdf.id));notify('PDF removido desta página.');}
+  async function uploadPdf(e:React.FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    if(pdfUpload.current)return;
+    if(!pdfFile){setFormError('Selecione um arquivo PDF.');return;}
+    if(pdfFile.size>20*1024*1024){setFormError('O limite é de 20 MB por PDF.');return;}
+    const data=new FormData(e.currentTarget),attempt=Symbol();
+    pdfUpload.current=attempt;setBusy(true);setFormError('');
+    try{
+      const signature=await pdfFile.slice(0,5).text();
+      if(pdfUpload.current!==attempt)return;
+      if(signature!=='%PDF-')throw new Error('O arquivo selecionado não é um PDF válido.');
+      const title=String(data.get('title')||'').trim();
+      if(!title)throw new Error('Informe o título do material.');
+      const url=URL.createObjectURL(pdfFile);
+      pdfUrls.current.add(url);
+      const pdf:PDF={id:uid(),title,category:String(data.get('category')||'Outros'),description:String(data.get('description')||''),filename:pdfFile.name,size:pdfFile.size,createdAt:new Date().toISOString(),url};
+      setPdfs(old=>[pdf,...old]);setModal(null);setQuery('');setCategory('Todos');notify('PDF disponível apenas nesta página de teste.');
+    }catch(error){
+      if(pdfUpload.current===attempt)setFormError((error as Error).message);
+    }finally{
+      if(pdfUpload.current===attempt){pdfUpload.current=null;setBusy(false);}
+    }
+  }
+  function removePdf(pdf:PDF){
+    if(pdf.url&&pdfUrls.current.delete(pdf.url))URL.revokeObjectURL(pdf.url);
+    setPdfs(old=>old.filter(p=>p.id!==pdf.id));notify('PDF removido desta página.');
+  }
   const visiblePdfs=pdfs.filter(p=>(category==='Todos'||p.category===category)&&`${p.title} ${p.description} ${p.filename}`.toLowerCase().includes(query.toLowerCase()));
 
   const mainRef=useRef<HTMLElement|null>(null);
