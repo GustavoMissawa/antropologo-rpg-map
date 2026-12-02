@@ -15,6 +15,7 @@ import {pdfsResponse,mergePdfCatalog} from '../lib/api-responses';
 import { HomeDiceBackground } from './home-dice-background';
 import {PlatformHome,CharacterLibrary} from './platform-home';
 import {OrbitalHome} from './orbital-home';
+import {OrbitalBackdrop} from './orbital-backdrop';
 import {useSystemApproach} from './use-system-approach';
 import {CometEnvironment} from './comet-environment';
 import {useOrbitalFirstSteps} from './use-orbital-first-steps';
@@ -334,6 +335,7 @@ function PlatformApp(){
   return <>{!sessionReady&&<div className="session-restore-status" role="status">Preparando sua sessão…</div>}<div inert={!sessionReady} data-session-ready={sessionReady} data-interface={style} data-attention-cue={firstSteps.cue==='entry'||firstSteps.cue==='systems'?firstSteps.cue:undefined} data-context={contextBook?'system':'global'} data-system-id={contextBook?.id||undefined} className={'app-shell'+(hasIdentity?' has-system-identity':'')+(contextBook?' system-mode':' global-mode')+(orbital?' orbital-chrome':'')+(orbitalHome?' orbital-home-mode':'')}>
     <a className="skip-link" href="#main" onClick={event=>{event.preventDefault();mainRef.current?.focus();}}>Pular para o conteúdo</a>
     <div className={'main-wrap'+(page==='home'?' is-home':page==='sheet'?' is-sheet':'')+(contextBook?.visuals?.areas.mainBackground?.assetId?' has-system-main-background':'')+(cometEnvironment?' comet-workspace':'')}>
+      {orbital&&page!=='home'&&<div className="orbital-workspace-universe" data-in-flight={!!departure||undefined} aria-hidden="true"><OrbitalBackdrop/></div>}
       {cometEnvironment&&<CometEnvironment light={appearance.value.mode==='light'} flight={pdfFlight}
         origin={returningPdf?.cometBounds}/>}
       {contextBook&&<SystemMainBackground book={contextBook} state={visualState}/>}
