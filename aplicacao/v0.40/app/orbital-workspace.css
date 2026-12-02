@@ -31,30 +31,47 @@
   isolation: isolate;
 }
 
+/* All orbital workspaces reuse the Home's deterministic sky and nebulae.
+   Keep the stage separate from interactive content and from comet/planet layers. */
 .orbital-chrome:not(.orbital-home-mode) .main-wrap::before,
 .orbital-chrome:not(.orbital-home-mode) .main-wrap::after {
-  content: '';
+  content: none;
+}
+
+.orbital-workspace-universe {
   position: absolute;
   inset: var(--orbit-header) 0 auto;
-  z-index: -1;
-  height: min(650px, 85svh);
+  width: 100%;
+  height: clamp(640px, 98svh, 980px);
+  z-index: -3;
+  overflow: clip;
   pointer-events: none;
-  mask-image: linear-gradient(#000, #000 55%, transparent);
+  user-select: none;
+  contain: paint;
+  background: var(--orbit-atmosphere), var(--orbit-horizon);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 56%, transparent 100%);
 }
 
-.orbital-chrome .main-wrap:not(.is-home)::after {
-  background:
-    radial-gradient(circle at 5% 25%, var(--orbit-star) 0 1px, transparent 1.5px),
-    radial-gradient(circle at 14% 62%, var(--orbit-star-faint) 0 .8px, transparent 1.3px),
-    radial-gradient(circle at 48% 13%, var(--orbit-star-faint) 0 .75px, transparent 1.3px),
-    radial-gradient(circle at 77% 19%, var(--orbit-star) 0 .7px, transparent 1.25px),
-    radial-gradient(circle at 89% 9%, var(--orbit-star) 0 1px, transparent 1.5px),
-    radial-gradient(circle at 96% 53%, var(--orbit-star) 0 .75px, transparent 1.3px);
+.orbital-workspace-universe .orbital-backdrop {
+  inset: 0 auto 0 50%;
+  height: 100%;
 }
 
-:root:not([data-nebulae='false']) .orbital-chrome .main-wrap:not(.is-home, .has-system-main-background)::before {
-  background: radial-gradient(ellipse at 96% 4%, color-mix(in srgb, var(--orbit-ambient-light) 13%, transparent), transparent 44%),
-    radial-gradient(ellipse at 3% 28%, color-mix(in srgb, var(--orbit-ambient-base) 10%, transparent), transparent 46%);
+/* The flight renderer owns the sky until its handoff is complete. */
+.orbital-workspace-universe[data-in-flight='true'] { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .orbital-workspace-universe:not([data-in-flight]) {
+    animation: orbital-workspace-sky-arrival 480ms ease-out both;
+  }
+  @keyframes orbital-workspace-sky-arrival {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+@media (max-width: 640px) {
+  .orbital-workspace-universe { height: clamp(520px, 86svh, 790px); }
 }
 
 .orbital-chrome #main:not([data-workspace='home']) {
