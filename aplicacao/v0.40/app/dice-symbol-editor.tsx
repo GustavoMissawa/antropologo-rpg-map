@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {Plus,Trash2} from 'lucide-react';
-import {DIE_FACE_ICONS,MAX_DICE_SYMBOLS,type DiceSet,type DiceSymbol,type DieFace,type DieFaceIcon,type SymbolAmount} from '../lib/dice-set';
+import {DIE_FACE_ICONS,MAX_DICE_SYMBOLS,type DiceSet,type DiceSymbol,type DieFaceIcon,type SymbolAmount} from '../lib/dice-set';
 import {uid} from '../lib/model';
 import {DieFaceContent} from './die-face';
 import {DieFaceImageControl} from './die-face-image-control';

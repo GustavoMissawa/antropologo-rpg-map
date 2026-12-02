@@ -1,4 +1,4 @@
-import { clampUnit, createOrbitalNoise, orbitalRandom, smoothUnit } from './orbital-noise.ts';
+import {  createOrbitalNoise, orbitalRandom, smoothUnit } from './orbital-noise.ts';
 import type { Surface } from './planetary-architecture.ts';
 
 const turn = Math.PI * 2;

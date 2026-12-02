@@ -15,7 +15,7 @@ import { GET as library,POST as uploadPdf } from '../app/api/library/route';
 import { GET as privatePdf,DELETE as deletePdf } from '../app/api/library/[id]/route';
 import { GET as oldProfile } from '../app/api/profile/route';
 import { randomHex } from '../lib/demo-auth';
-export async function runAuthChecks(){
+export async function runAuthChecks(simulateConcurrentDelete?:()=>void){
  const checks:string[]=[];const handles:string[]=[];
  function check(ok:unknown,message:string){if(!ok)throw new Error(message);checks.push(message);}
  const request=(path:string,method='GET',body?:unknown,cookie='',origin='https://qa.local')=>new Request('https://qa.local'+path,{method,headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body)});
@@ -70,6 +70,12 @@ export async function runAuthChecks(){
   const params={params:Promise.resolve({id:event.id})};check((await edit(request('/api/sessions/'+event.id,'PUT',{...one,title:'Tentativa alheia'},cookieB),params)).status===404,'Outra conta não edita evento alheio');
   check((await remove(request('/api/sessions/'+event.id,'DELETE',undefined,cookieB),params)).status===404,'Outra conta não exclui evento alheio');
   check((await edit(request('/api/sessions/'+event.id,'PUT',{...one,title:'Revisada'},cookieA),params)).status===200,'Titular pode editar seu evento');
+  if(simulateConcurrentDelete){
+   const concurrent=await (await create(request('/api/sessions','POST',one,cookieA))).json() as {id:string};
+   simulateConcurrentDelete();
+   const response=await edit(request('/api/sessions/'+concurrent.id,'PUT',{...one,title:'Revisada'},cookieA),{params:Promise.resolve({id:concurrent.id})});
+   check(response.status===404,'Edição de uma sessão excluída simultaneamente não confirma salvamento');
+  }
   check((await create(request('/api/sessions','POST',one,cookieA,'https://outside.local'))).status===403,'Recusa alteração originada de outro site');
   check((await logout(request('/api/auth/logout','POST',undefined,cookieA))).status===200,'Botão Sair encerra a conta temporária');
   check((await auth(request('/api/auth/session','GET',undefined,cookieA2))).status===200&&(await (await auth(request('/api/auth/session','GET',undefined,cookieA2))).json() as any).user===null,'Sair invalida também outras sessões da mesma conta');

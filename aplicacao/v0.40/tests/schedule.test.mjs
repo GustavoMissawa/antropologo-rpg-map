@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays,parseProfile,parseSession,occursOn,occurrencesBetween,sessionTime,validDate,todayKey,upcomingOccurrences,indexOccurrencesByDate } from '../lib/schedule.ts';
+import { formatCalendarDay,formatDate,monthGrid,addDays,parseProfile,parseSession,occursOn,occurrencesBetween,sessionTime,validDate,todayKey,upcomingOccurrences,indexOccurrencesByDate } from '../lib/schedule.ts';
 const base={title:'Mesa de teste',kind:'recurring',date:'2026-10-23',startTime:'22:00',duration:240,frequency:'weekly',until:null,location:'Discord',description:''};
 test('One-shot acontece uma única vez, sem herdar recorrência',()=>{
  const s=parseSession({...base,kind:'one-shot'});assert.equal(s.frequency,null);assert.equal(s.until,null);assert.equal(occursOn(s,'2026-10-23'),true);assert.equal(occursOn(s,'2026-10-30'),false);
@@ -54,4 +54,10 @@ test('Próximas sessões excluem horários que já passaram no dia',()=>{
 test('Índice da agenda mantém ordem, referências e todos os eventos de cada dia sem modificar a entrada',()=>{
  const first={session:{id:'a'},date:'2026-11-01',key:'a:1'},second={session:{id:'b'},date:'2026-11-02',key:'b:2'},third={session:{id:'c'},date:'2026-11-01',key:'c:1'},source=[first,second,third],index=indexOccurrencesByDate(source);
  assert.deepEqual(index.get('2026-11-01'),[first,third]);assert.deepEqual(index.get('2026-11-02'),[second]);assert.equal(index.get('2026-11-03'),undefined);assert.equal(index.get('2026-11-01')[0],first);assert.deepEqual(source,[first,second,third]);
+});
+
+test('Os 42 rótulos acessíveis da grade mantêm a data civil em português nas viradas de mês',()=>{
+  for(const month of ['2024-02','2026-12']){
+    for(const day of monthGrid(month))assert.equal(formatCalendarDay(day),formatDate(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
+  }
 });

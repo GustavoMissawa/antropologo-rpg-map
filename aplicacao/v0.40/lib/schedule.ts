@@ -79,4 +79,7 @@ export function upcomingOccurrences(sessions:Session[],now=new Date()):Occurrenc
 export function monthGrid(month:string):string[]{const first=month+'-01';const weekday=(civilDate(first).getUTCDay()+6)%7;const start=addDays(first,-weekday);return Array.from({length:42},(_,i)=>addDays(start,i));}
 export function shiftMonth(month:string,amount:number):string {const d=civilDate(month+'-01');d.setUTCMonth(d.getUTCMonth()+amount);return dateKey(d).slice(0,7);}
 export function sessionTime(session:SessionInput):string {const [h,m]=session.startTime.split(':').map(Number);const end=h*60+m+session.duration;return `${session.startTime}–${String(Math.floor(end/60)%24).padStart(2,'0')}:${String(end%60).padStart(2,'0')}${end>=1440?' (+1 dia)':''}`;}
+// The 42 calendar buttons share a formatter across months and renders.
+const calendarDayLabel=new Intl.DateTimeFormat('pt-BR',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',year:'numeric'});
+export function formatCalendarDay(date:string):string{return calendarDayLabel.format(civilDate(date));}
 export function formatDate(date:string,options:Intl.DateTimeFormatOptions={day:'numeric',month:'long'}):string{return civilDate(date).toLocaleDateString('pt-BR',{...options,timeZone:'UTC'});}

@@ -31,6 +31,7 @@ export function useGalacticStage(
     }
   }, [home,surfaces]);
 
+  const lastMask = useRef<{layer: HTMLElement; top: number; fade: number; end: number} | null>(null);
   const mask = useCallback((destination: number) => {
     const layer = surfaces.current;
     if (!layer) return;
@@ -40,9 +41,15 @@ export function useGalacticStage(
     const top = box?.height ? Math.max(0, box.top) : 0;
     const fade = box?.height ? Math.max(0, box.top + box.height * .60) : height;
     const end = box?.height ? Math.max(fade + 1, box.bottom) : height + 1;
-    layer.style.setProperty('--galaxy-top', Math.round(top * destination) + 'px');
-    layer.style.setProperty('--galaxy-fade', Math.round(height + (fade-height) * destination) + 'px');
-    layer.style.setProperty('--galaxy-end', Math.round(height + 1 + (end-height-1) * destination) + 'px');
+    const topPx = Math.round(top * destination);
+    const fadePx = Math.round(height + (fade-height) * destination);
+    const endPx = Math.round(height + 1 + (end-height-1) * destination);
+    const previous = lastMask.current;
+    if (previous?.layer === layer && previous.top === topPx && previous.fade === fadePx && previous.end === endPx) return;
+    layer.style.setProperty('--galaxy-top', topPx + 'px');
+    layer.style.setProperty('--galaxy-fade', fadePx + 'px');
+    layer.style.setProperty('--galaxy-end', endPx + 'px');
+    lastMask.current = {layer, top: topPx, fade: fadePx, end: endPx};
   }, [surfaces]);
 
   const paint = useCallback((camera: GalacticCamera, width: number, height: number, tier: number, progress: number,

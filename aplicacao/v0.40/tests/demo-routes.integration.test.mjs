@@ -17,6 +17,10 @@ test('Rotas reais de conta e agenda passam pela migração, autenticação, auto
   }
   const bundled=await build({stdin:{contents:'export {runAuthChecks} from "./tests/demo-auth.integration.ts";',resolveDir:root,sourcefile:'qa-local-routes.ts',loader:'ts'},bundle:true,write:false,format:'esm',platform:'neutral',mainFields:['module','main'],target:'es2022',define:{'import.meta.env.DEV':'false'},conditions:['worker','browser'],logLevel:'silent',plugins:[{name:'isolated-sqlite-bindings',setup(builder){builder.onResolve({filter:/^cloudflare:workers$/},()=>({path:'bindings',namespace:'qa-bindings'}));builder.onLoad({filter:/.*/,namespace:'qa-bindings'},()=>({contents:'export const env=globalThis.__antropologoRouteTestBindings;',loader:'js'}));}}]});
   const file=join(output,'routes.mjs');writeFileSync(file,bundled.outputFiles[0].text);const {runAuthChecks}=await import(pathToFileURL(file));
-  const checks=await runAuthChecks();assert(checks.length>=25);for(const check of checks)t.diagnostic(check);
+  const checks=await runAuthChecks(()=>{
+   // Model a second tab deleting the row between the route's read and write.
+   database.exec(`CREATE TEMP TRIGGER remove_during_edit BEFORE UPDATE ON demo_calendar_events
+    BEGIN DELETE FROM demo_calendar_events WHERE id = OLD.id; SELECT RAISE(IGNORE); END`);
+  });assert(checks.length>=25);for(const check of checks)t.diagnostic(check);
  }finally{delete globalThis.__antropologoRouteTestBindings;database.close();rmSync(output,{recursive:true,force:true});}
 });
