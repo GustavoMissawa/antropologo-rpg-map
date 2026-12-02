@@ -27,10 +27,14 @@ export function OrbitalWorkspaceGalaxy() {
     const contrast = matchMedia('(forced-colors: active)');
     let backend: ReturnType<typeof createGalaxyRenderer> | null = null;
     let path: 'webgl2' | 'canvas2d' | null = null;
-    let visible = true, frame = 0, previous = 0, lastPaint = -Infinity;
+    let visible = true, frame = 0, redrawFrame = 0, previous = 0, lastPaint = -Infinity;
+    const canPaint = () => visible && !document.hidden && !contrast.matches;
+    // Canvas still projects the full 3D scene. A steady frame leaves the CPU
+    // available for the comet and the editor on devices without WebGL2.
+    const canAnimate = () => path === 'webgl2' && canPaint() && !reduced.matches && !stage.hasAttribute('data-in-flight');
 
     function paint() {
-      if (!backend || !path || !visible || document.hidden || contrast.matches) return;
+      if (!backend || !path || !canPaint()) return;
       const width = layer!.clientWidth, height = layer!.clientHeight;
       if (width < 1 || height < 1) return;
 
@@ -38,7 +42,9 @@ export function OrbitalWorkspaceGalaxy() {
       // The camera is local to this canvas, so it can sit below the fixed header.
       const compact = width <= 900;
       const diameter = compact ? Math.min(Math.max(1, width - 32), 525) : Math.min(width * .78, 870);
-      const centerX = width * (compact ? .50 : .54);
+      // Keep the galactic core outside the map so it cannot compete with its star.
+      const planetary = stage!.hasAttribute('data-planetary');
+      const centerX = width * (planetary ? 1.08 : compact ? .50 : .54);
       const centerY = height * (compact ? .45 : .48);
       const bounds = {left: centerX - diameter / 2, top: centerY - diameter / 2,
         width: diameter, height: diameter};
@@ -55,10 +61,9 @@ export function OrbitalWorkspaceGalaxy() {
 
     function tick(now: number) {
       frame = 0;
-      if (!backend || !visible || document.hidden || contrast.matches) { previous = 0; return; }
+      if (!backend || !path || !canAnimate()) { previous = 0; return; }
       const compact = layer!.clientWidth <= 790;
-      // The Home and the cinematographic flight update their own clock.
-      if (previous && !reduced.matches && !document.querySelector('.orbital-stage')) {
+      if (previous) {
         const {clock} = pageOrbitalScene();
         clock.seconds += Math.min((now - previous) / 1000, .12) * clock.speed;
       }
@@ -71,7 +76,7 @@ export function OrbitalWorkspaceGalaxy() {
     }
 
     function schedule() {
-      if (!frame && !reduced.matches && visible && !document.hidden && !contrast.matches && backend) {
+      if (!frame && path && backend && canAnimate()) {
         frame = requestAnimationFrame(tick);
       }
     }
@@ -87,8 +92,20 @@ export function OrbitalWorkspaceGalaxy() {
       path = next;
       if (next) stage!.dataset.galaxyRenderer = next;
       else delete stage!.dataset.galaxyRenderer;
+      // Context loss/restoration can happen while the regular animation is paused.
+      if (next && backend) queueRedraw();
+    }
+    function queueRedraw() {
+      if (!redrawFrame && canPaint()) {
+        redrawFrame = requestAnimationFrame(() => {
+          redrawFrame = 0;
+          redraw();
+        });
+      }
     }
     function configure() {
+      cancelAnimationFrame(redrawFrame);
+      redrawFrame = 0;
       backend?.dispose();
       backend = null;
       setPath(null);
@@ -104,17 +121,18 @@ export function OrbitalWorkspaceGalaxy() {
           cancelAnimationFrame(frame);
           frame = 0;
           previous = 0;
-        } else redraw();
+        } else queueRedraw();
       });
     intersection?.observe(layer);
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(redraw);
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(queueRedraw);
     resize?.observe(layer);
-    const theme = new MutationObserver(redraw);
-    theme.observe(root, {attributes: true,
+    const preferences = new MutationObserver(queueRedraw);
+    preferences.observe(stage, {attributeFilter: ['data-in-flight', 'data-planetary']});
+    preferences.observe(root, {attributes: true,
       attributeFilter: ['data-mode', 'data-nebulae', 'data-orbit-primary', 'data-orbit-secondary']});
     const onVisibility = () => {
       if (document.hidden) {cancelAnimationFrame(frame); frame = 0; previous = 0;}
-      else redraw();
+      else queueRedraw();
     };
     document.addEventListener('visibilitychange', onVisibility);
     reduced.addEventListener('change', redraw);
@@ -122,9 +140,10 @@ export function OrbitalWorkspaceGalaxy() {
     configure();
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(redrawFrame);
       intersection?.disconnect();
       resize?.disconnect();
-      theme.disconnect();
+      preferences.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       reduced.removeEventListener('change', redraw);
       contrast.removeEventListener('change', configure);

@@ -338,6 +338,7 @@ function PlatformApp(){
     <a className="skip-link" href="#main" onClick={event=>{event.preventDefault();mainRef.current?.focus();}}>Pular para o conteúdo</a>
     <div className={'main-wrap'+(page==='home'?' is-home':page==='sheet'?' is-sheet':'')+(contextBook?.visuals?.areas.mainBackground?.assetId?' has-system-main-background':'')+(cometEnvironment?' comet-workspace':'')}>
       {orbital&&(page!=='home'||returning)&&<div className="orbital-workspace-universe" data-in-flight={departure?.direction}
+        data-planetary={((page==='rules'&&!!activeRulebookId)||returning?.target==='system')||undefined}
         style={returning?.skyBounds} aria-hidden="true"><OrbitalBackdrop workspace/><OrbitalWorkspaceGalaxy/></div>}
       {cometEnvironment&&<CometEnvironment light={appearance.value.mode==='light'} flight={pdfFlight}
         origin={returningPdf?.cometBounds}/>}

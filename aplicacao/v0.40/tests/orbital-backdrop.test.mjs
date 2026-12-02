@@ -257,3 +257,65 @@ test('Os módulos reaproveitam a nebulosa da Home diante de uma composição vaz
   assert.equal(fallback.length,1);
   assert.equal(fallback[0].family,'filament');
 });
+
+test('O fundo galáctico repinta ambos os contextos com movimento reduzido', async t => {
+  const dimensions = [['clientWidth', 390], ['clientHeight', 640]];
+  const previous = dimensions.map(([key]) => Object.getOwnPropertyDescriptor(Element.prototype, key));
+  const prototype = window.HTMLCanvasElement.prototype;
+  const getContext = prototype.getContext;
+  const globals = ['CanvasRenderingContext2D', 'WebGL2RenderingContext', 'devicePixelRatio'];
+  const descriptors = globals.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
+  globals.forEach((key, index) => Object.defineProperty(globalThis, key, {configurable: true, value: index === 2 ? 1 : class {}}));
+  dimensions.forEach(([key, value]) => Object.defineProperty(Element.prototype, key, {
+    configurable: true,
+    get() { return this.classList.contains('orbital-workspace-galaxy') ? value : 0; },
+  }));
+  let webglDraws = 0, canvasDraws = 0;
+  const webgl = new Proxy({}, {get(_, name) {
+    if (/^[A-Z]/.test(name)) return 1;
+    if (name.startsWith('create')) return () => ({});
+    if (['getShaderParameter','getProgramParameter','checkFramebufferStatus'].includes(name)) return () => 1;
+    if (name === 'drawArraysInstanced') return () => {webglDraws++;};
+    return () => {};
+  }});
+  const canvas = new Proxy({}, {get(_, name) {
+    if (name === 'createImageData') return (w,h) => ({data: new Uint8ClampedArray(w*h*4)});
+    if (name === 'createRadialGradient') return () => ({addColorStop() {}});
+    if (name === 'drawImage') return () => {canvasDraws++;};
+    return () => {};
+  }});
+  prototype.getContext = kind => kind === 'webgl2' ? webgl : kind === '2d' ? canvas : null;
+  t.after(() => {
+    prototype.getContext = getContext;
+    dimensions.forEach(([key], index) => previous[index] ? Object.defineProperty(Element.prototype,key,previous[index]) : delete Element.prototype[key]);
+    globals.forEach((key,index) => descriptors[index] ? Object.defineProperty(globalThis,key,descriptors[index]) : delete globalThis[key]);
+  });
+
+  sessionStorage.clear();
+  await preferences({motionReduced:true});
+  window.history.replaceState(null,'','#agenda');
+  const ui = await mountPlatform();
+  try {
+    const stage = ui.host.querySelector('.orbital-workspace-universe');
+    const surface = stage.querySelector('[data-galaxy-surface="webgl2"]');
+    const fallback = stage.querySelector('[data-galaxy-surface="canvas2d"]');
+    assert.equal(stage.dataset.galaxyRenderer,'webgl2');
+    assert.ok(webglDraws > 0);
+
+    const loss = new Event('webglcontextlost',{cancelable:true});
+    await act(async()=>surface.dispatchEvent(loss));
+    await waitFor(()=>canvasDraws > 0);
+    assert.equal(stage.dataset.galaxyRenderer,'canvas2d');
+    assert.equal(loss.defaultPrevented,true);
+
+    const drawnBeforeRestore = webglDraws;
+    await act(async()=>surface.dispatchEvent(new Event('webglcontextrestored')));
+    await waitFor(()=>webglDraws > drawnBeforeRestore);
+    assert.equal(stage.dataset.galaxyRenderer,'webgl2');
+    assert.deepEqual([fallback.width,fallback.height],[1,1]);
+
+    await ui.close();
+    assert.deepEqual([surface.width,surface.height],[1,1]);
+    assert.equal(stage.dataset.galaxyRenderer,undefined);
+  } finally {await ui.close();await preferences({motionReduced:false});}
+});
