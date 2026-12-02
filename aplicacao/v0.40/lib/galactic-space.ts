@@ -123,7 +123,8 @@ export function galacticRegions(seed: number, book: string): GalaxyRegion[] {
   const key = seed + ':' + book;
   const cached = regionCache.get(key);
   if (cached) return cached;
-  const regions = [.76, .094, .011, .00122].map((radius, index) => {
+  // The innermost volume remains in view at the system's final magnification.
+  const regions = [.76, .094, .011, .00122, .00024].map((radius, index) => {
     const random = orbitalRandom(celestialSeed(key, 'galactic-volume-' + index));
     const {local, localGas} = galaxyTiers[0];
     const stars = new Float32Array(local * particleStride);

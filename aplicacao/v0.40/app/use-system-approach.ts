@@ -10,6 +10,7 @@ import { approachFocus, departureOffset, systemApproachAt, systemApproachDuratio
 import { cometPursuitAt, cometScreenHead } from '../lib/comet-frame';
 import type { SpacePoint } from '../lib/orbital-system';
 import { useGalacticStage } from './use-galactic-stage';
+import type {GalaxyView} from './galaxy-renderer';
 
 type Forward = {
   direction: 'forward';
@@ -31,6 +32,7 @@ type SystemReturn = {
   bounds: GalaxyBounds;
   chrome: {node: HTMLElement; bounds: DOMRect}[];
   skyBounds?: GalaxyBounds;
+  skyView?: GalaxyView;
   reduced: false;
 };
 
@@ -42,6 +44,7 @@ type PdfReturn = {
   cometBounds: GalaxyBounds;
   contentBounds: GalaxyBounds;
   skyBounds?: GalaxyBounds;
+  skyView?: GalaxyView;
   reduced: false;
 };
 
@@ -92,7 +95,7 @@ function takePdfSnapshot(): PdfReturn | null {
   };
 }
 
-export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light: boolean, nebulae: boolean) {
+export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light: boolean, nebulae: boolean, workspaceBook?: string) {
   const homeLayer = useRef<HTMLDivElement>(null);
   const flightLayer = useRef<HTMLDivElement>(null);
   const galaxyLayer = useRef<HTMLDivElement>(null);
@@ -100,8 +103,8 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
   const systemApproach = useRef<SystemApproach | null>(null);
   const finishRef = useRef<((handoff?: boolean) => void) | null>(null);
   const [departure, setDeparture] = useState<Departure | null>(null);
-  const {draw, path} = useGalacticStage(orbitalHome || (orbital && !!departure), !!departure,
-    galaxyLayer, homeLayer, light, nebulae);
+  const {draw, path, getWorkspaceView} = useGalacticStage(orbital, orbitalHome, !!departure,
+    workspaceBook, galaxyLayer, homeLayer, light, nebulae);
 
   const trackApproach = useCallback((from: PlatformRoute, to: PlatformRoute, travel: boolean) => {
     finishRef.current?.(false);
@@ -112,7 +115,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     if (to.page === 'home' && !to.destination && !reduced) {
       const snapshot = from.page === 'pdfs' ? takePdfSnapshot()
         : from.page === 'rules' && from.bookId !== undefined ? takeSystemSnapshot(from.bookId) : null;
-      if (snapshot) setDeparture(snapshot);
+      if (snapshot) setDeparture({...snapshot, skyView: getWorkspaceView(snapshot.approach.bookId)});
       return;
     }
     const source = homeLayer.current;
@@ -133,7 +136,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     if (target === 'system') systemApproach.current = approach;
     setDeparture({direction: 'forward', target, approach, destination: from.destination, bounds: {left, top, width, height},
       disk, sceneTransform: getComputedStyle(art.parentElement!).transform, reduced});
-  }, []);
+  }, [getWorkspaceView]);
 
   useLayoutEffect(() => {
     if (orbital || !departure) return;
@@ -163,6 +166,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     const workspaceSky = layer.closest('.main-wrap')?.querySelector<HTMLElement>('.orbital-workspace-universe');
     const destination = pdf ? null : layer.parentElement?.querySelector<HTMLElement>('.rules-orbital');
     const pdfContent = pdf ? layer.parentElement?.querySelector<HTMLElement>('.orbital-pdf-content') : null;
+    const settled = returning ? departure.skyView : undefined;
     const comet = pdf ? layer.closest('.main-wrap')?.querySelector<HTMLElement>('.comet-environment') : null;
     const cometBounds = returningPdf?.cometBounds ?? comet?.getBoundingClientRect();
     const focusTarget = returning ? home.querySelector<HTMLElement>(pdf
@@ -217,7 +221,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
     const flightClock = animate(backdrop, returningPdf ? undefined : skyOpacity);
     if (returningPdf) animate(backdrop, skyOpacity);
     if (flightClock) flightClock.onfinish = () => { if (!document.hidden) finish(); };
-    animate(surfaces, frame => ({opacity: reduced ? frame.departureUi : frame.departureSky}));
+    if (legacy) animate(surfaces, frame => ({opacity: reduced ? frame.departureUi : frame.departureSky}));
     const incoming = [...(destination?.querySelectorAll<HTMLElement>(afterApproach) ?? [])];
     incoming.forEach(element => animate(element, frame => ({opacity: frame.arrivalUi})));
     animate(pdfContent, frame => ({opacity: frame.arrivalUi}));
@@ -274,7 +278,7 @@ export function useSystemApproach(orbital: boolean, orbitalHome: boolean, light:
         animations.forEach(animation => { if (animation !== flightClock) animation.currentTime = offset; });
       }
       const currentLanding = !returning && progress > .73 ? approach.landingPoint?.() ?? landing : landing;
-      const camera = legacy ? undefined : draw(bounds, height, width, anchor, currentLanding, progress, approach.bookId, lowerQuality, target);
+      const camera = legacy ? undefined : draw(bounds, height, width, anchor, currentLanding, progress, approach.bookId, lowerQuality, target, settled);
       const frame = camera ? galacticArrival(progress, camera, target) : frameAt(progress);
       approach.frame = frame;
       const focus = camera ? projectWorld(camera, [0, 0, 0], true)

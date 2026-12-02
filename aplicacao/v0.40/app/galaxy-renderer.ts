@@ -57,6 +57,11 @@ function gasSize(view: GalaxyView) {
 }
 
 function gasCacheKey(view: GalaxyView, width: number, height: number) {
+  if (view.progress === 1) {
+    const {principal, focal, relativeEye, right, up, forward, anchor, depth} = view.camera;
+    return [width,height,view.width,view.height,view.tier,view.light,view.exposure,
+      principal.x,principal.y,focal,depth,...anchor,...relativeEye,...right,...up,...forward].join('/');
+  }
   if (view.progress !== 0 || view.regions) return null;
   const {principal, focal} = view.camera;
   return [width, height, view.width, view.height, principal.x, principal.y, focal, view.tier, view.light, view.exposure].join('/');
@@ -151,7 +156,7 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
       buffers.forEach((buffer, points) => {
         if (!keep.has(points)) { gl.deleteBuffer(buffer); buffers.delete(points); }
       });
-      if (scene !== currentScene) gasKey = null;
+      gasKey = null;
       currentScene = scene;
       currentRegions = regions;
     }
@@ -274,6 +279,7 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
   let gasContext: CanvasRenderingContext2D | null = null;
   let cachedGas: string | null = null;
   let cachedScene: GalaxyGeometry | undefined;
+  let cachedRegions: GalaxyRegion[] | undefined;
   return {dispose() {
     canvas.width = canvas.height = 1;
     if (gasSurface) gasSurface.width = gasSurface.height = 1;
@@ -365,7 +371,7 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
       if (gasContext) {
         const [gw, gh] = gasSize(view);
         const key = gasCacheKey(view, gw, gh);
-        if (!key || key !== cachedGas || view.scene !== cachedScene) {
+        if (!key || key !== cachedGas || view.scene !== cachedScene || view.regions !== cachedRegions) {
           if (gasSurface.width !== gw) gasSurface.width = gw;
           if (gasSurface.height !== gh) gasSurface.height = gh;
           target = gasContext;
@@ -376,6 +382,7 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
           batches(view, true, drawBatch);
           cachedGas = key;
           cachedScene = view.scene;
+          cachedRegions = view.regions;
           target = ctx;
           sx = dx;
           sy = dy;

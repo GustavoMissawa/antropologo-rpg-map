@@ -351,12 +351,14 @@ test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camad
   try {
     const ui = await start('#inicio');
     try {
+      const galaxy = ui.host.querySelector('.orbital-shared-galaxy');
       const home = ui.host.querySelector('.orbital-stage-home');
       home.getBoundingClientRect = () => ({left:18,top:70,width:1000,height:700});
       await clickButton(nav(ui.host), 'PDFs');
       const comet = ui.host.querySelector('.comet-environment');
       const content = ui.host.querySelector('.orbital-pdf-content');
       const workspace = ui.host.querySelector('.orbital-workspace-universe');
+      assert.equal(ui.host.querySelector('.orbital-shared-galaxy'), galaxy);
       assert.equal(workspace.dataset.inFlight,'forward');
       assert.equal(workspace.style.getPropertyValue('--workspace-flight-opacity'),'0.0000');
       assert.equal(window.location.hash, '#pdfs');
@@ -391,6 +393,8 @@ test('A volta dos PDFs percorre a chegada em sentido inverso com as mesmas camad
       assert.equal(window.location.hash, '#inicio');
       assert.equal(ui.host.querySelector('.orbital-flight')?.dataset.direction, 'return');
       assert.equal(ui.host.querySelector('.orbital-workspace-universe'),workspace);
+      assert.equal(ui.host.querySelector('.orbital-shared-galaxy'), galaxy);
+      assert.equal(ui.host.querySelectorAll('[data-galaxy-surface=canvas2d]').length, 1);
       assert.equal(workspace.dataset.inFlight,'return');
       assert.equal(workspace.style.top,'78px');
       assert.equal(workspace.style.getPropertyValue('--workspace-flight-opacity'),'1.0000');
