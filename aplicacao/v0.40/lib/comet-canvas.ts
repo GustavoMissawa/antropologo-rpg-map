@@ -1,4 +1,4 @@
-import { cometParticles, cometSeed, cometSky, cometStarlight, cometVents, type CometFrame, type CometRenderer } from './comet-frame';
+import { cometParticles, cometSeed, cometSky, cometSkyOpacity, cometStarlight, cometVents, type CometFrame, type CometRenderer } from './comet-frame';
 import { createOrbitalNoise, orbitalRandom, smoothUnit } from './orbital-noise';
 import { stellarBrightness, stellarCssColor, stellarSprites, stellarTone, stellarTwinkle } from './stellar-light';
 
@@ -63,7 +63,7 @@ function paintBody(ctx: CanvasRenderingContext2D, frame: CometFrame, light: bool
   const random = orbitalRandom(cometSeed ^ 0x76520ae2);
   const r = frame.radius * frame.height;
   const reach = frame.tail * frame.height;
-  ctx.clearRect(0,0,frame.width,frame.height);
+  ctx.clearRect(0,0,frame.width,frame.drawHeight);
   ctx.save();
   toHead(ctx,frame);
   for (let i=0;i<144;i++) {
@@ -125,7 +125,7 @@ export function createCometCanvas(canvas: HTMLCanvasElement): CometRenderer | nu
       frame = next;
       const scale = Math.min(.82,frame.scale);
       canvas.width = body.width = Math.max(1,Math.floor(frame.width*scale));
-      canvas.height = body.height = Math.max(1,Math.floor(frame.height*scale));
+      canvas.height = body.height = Math.max(1,Math.floor(frame.drawHeight*scale));
       ctx.setTransform(scale,0,0,scale,0,0);
       art.setTransform(scale,0,0,scale,0,0);
       paintNucleus(surface,frame.radius*frame.height);
@@ -140,7 +140,7 @@ export function createCometCanvas(canvas: HTMLCanvasElement): CometRenderer | nu
         needsBody = false;
         lastLight = light;
       }
-      ctx.clearRect(0,0,frame.width,frame.height);
+      ctx.clearRect(0,0,frame.width,frame.drawHeight);
       const count = frame.compact ? 102 : 153;
       const starlight = paints[Number(light)];
       for (let i=0;i<count;i++) {
@@ -160,7 +160,7 @@ export function createCometCanvas(canvas: HTMLCanvasElement): CometRenderer | nu
         const paint = starlight[star.tone];
         const radius = star.radius*growth;
         ctx.globalAlpha = star.alpha *
-          smoothUnit(Math.min(t/.16,(1-t)/.22))*smoothUnit(edge/cometSky.edge)*stellarTwinkle(seconds,c);
+          smoothUnit(Math.min(t/.16,(1-t)/.22))*smoothUnit(edge/cometSky.edge)*cometSkyOpacity(y/frame.height)*stellarTwinkle(seconds,c);
         ctx.drawImage(paint.stamp, x-radius, y-radius, radius*2, radius*2);
         if (depth===2) {
           ctx.strokeStyle = paint.ink;
@@ -174,7 +174,7 @@ export function createCometCanvas(canvas: HTMLCanvasElement): CometRenderer | nu
         }
       }
       ctx.globalAlpha = 1;
-      ctx.drawImage(body,0,0,frame.width,frame.height);
+      ctx.drawImage(body,0,0,frame.width,frame.drawHeight);
       paintFlow(ctx,frame,seconds,seeds,wisps,light);
     },
     destroy() { canvas.width=canvas.height=body.width=body.height=core.width=core.height=wisps.width=wisps.height=1; },

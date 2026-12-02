@@ -96,6 +96,7 @@ test('OGL monta e libera buffers e programas nas visitas e uma perda muda para u
     await waitFor(()=>scene()?.dataset.cometRenderer==='webgl');
     const first=contexts.get(scene().querySelector('canvas'));
     assert(first.draws>=2);
+    assert.equal(scene().querySelector('canvas').style.blockSize,'753px');
     for (let i=0;i<2;i++) {
       const active=contexts.get(scene().querySelector('canvas'));
       await clickButton(navigation(),'Início');
@@ -115,6 +116,7 @@ test('OGL monta e libera buffers e programas nas visitas e uma perda muda para u
     assert.equal(lost.releases,1);
     assert.equal(old.isConnected,false);
     assert.equal(scene().querySelectorAll('canvas').length,1);
+    assert.equal(scene().querySelector('canvas').style.blockSize,'753px');
     assert.equal(scene().dataset.cometMotion,'reduced');
     assert(ui.host.querySelector('[aria-label="Buscar PDFs"]'));
     await clickButton(navigation(),'Início');

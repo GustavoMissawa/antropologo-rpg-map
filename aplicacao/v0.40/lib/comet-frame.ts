@@ -11,6 +11,12 @@ export const cometSky = {
   spreadX: 3.28, spreadY: 3.02, edge: .14,
 } as const;
 
+export const cometSkyFade = {top: .17, bottom: .62} as const;
+
+export function cometSkyOpacity(y: number) {
+  return ramp(0,cometSkyFade.top,y) * (1 - ramp(cometSkyFade.bottom,1,y));
+}
+
 export const cometStarlight = {
   radius: 1.20, depthRadius: .54, highlight: 1.80,
   opacity: .46, brightness: .55, depthOpacity: .08, distanceOpacity: .81,
@@ -21,11 +27,14 @@ export const cometVents = [[.39,.57],[.63,-.28]] as const;
 export function cometFrame(width: number, height: number, dpr: number, quality: number) {
   const compact = width <= 640;
   const portrait = Math.max(0, Math.min(1,(1.02-width/height)/.34));
+  // The flight and the nucleus use the original framing. Only the raster
+  // extends below it so the descending outflow has room to dissipate.
+  const drawHeight = height + Math.ceil(Math.min(height * .32,width * .24));
   const pixelBudget = compact ? 250_000 : 610_000;
-  const resourceScale = Math.min(Math.max(1,dpr), 1.35, Math.sqrt(pixelBudget / (width * height)));
+  const resourceScale = Math.min(Math.max(1,dpr), 1.35, Math.sqrt(pixelBudget / (width * drawHeight)));
   const angle = compact ? .38 + portrait*.085 : .255;
   return {
-    width, height, compact, aspect: width / height,
+    width, height, drawHeight, compact, aspect: width / height,
     scale: Math.min(1.35,resourceScale * (cometQuality[quality] ?? cometQuality[0])),
     head: [compact ? .75 : .732, compact ? .50 - portrait*.014 : .552] as const,
     axis: [Math.cos(angle),Math.sin(angle)] as const,

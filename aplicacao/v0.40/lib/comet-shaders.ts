@@ -1,4 +1,4 @@
-import { cometSky, cometStarlight, cometVents } from './comet-frame.ts';
+import { cometSky, cometSkyFade, cometStarlight, cometVents } from './comet-frame.ts';
 import { stellarFalloffGLSL, stellarLightGLSL, stellarTemperatureGLSL, stellarTwinkleGLSL } from './stellar-light.ts';
 
 export const cometVertex = `
@@ -15,6 +15,7 @@ const cometUniforms = `
 uniform vec2 uHead;
 uniform vec2 uAxis;
 uniform vec4 uFrame; // aspect, nucleus radius, tail length, render scale
+uniform float uHeightRatio; // padded raster height / original scene height
 uniform float uTime;
 uniform float uLight;
 
@@ -62,7 +63,8 @@ float emission(vec2 q, vec2 mouth, vec2 direction, float time) {
 }
 
 void main() {
-  vec2 xy = (vUv - uHead) * vec2(uFrame.x, 1.);
+  vec2 framed = vec2(vUv.x, 1. - (1. - vUv.y) * uHeightRatio);
+  vec2 xy = (framed - uHead) * vec2(uFrame.x, 1.);
   vec2 q = vec2(dot(xy, uAxis), dot(xy, vec2(-uAxis.y, uAxis.x))) / uFrame.y;
   float limit = uFrame.z / uFrame.y;
   float x = max(0., -q.x);
@@ -211,9 +213,11 @@ void main() {
     vStarlight = stellarTemperature(seed.z);
   }
 
-  gl_Position = vec4(position,0.,1.);
+  gl_Position = vec4(position.x,1.+(position.y-1.)/uHeightRatio,0.,1.);
   gl_PointSize = max(1.,size);
-  float edge = smoothstep(0.,${cometSky.edge},1.-max(abs(position.x),abs(position.y)));
+  float y = .5 - .5 * position.y;
+  float edge = dust ? 1. : smoothstep(0.,${cometSky.edge},1.-max(abs(position.x),abs(position.y)))
+    * smoothstep(0.,${cometSkyFade.top},y) * (1. - smoothstep(${cometSkyFade.bottom},1.,y));
   vParticle = vec4(atan(direction.y,direction.x),streak,opacity*edge,float(dust));
 }
 `;

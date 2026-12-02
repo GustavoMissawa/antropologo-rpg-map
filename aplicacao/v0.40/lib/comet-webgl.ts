@@ -43,7 +43,7 @@ export function createCometWebGL(canvas: HTMLCanvasElement): CometRenderer {
   try {
     const uniforms = {
       uHead:{value:[0,0]}, uAxis:{value:[1,0]}, uFrame:{value:[1,.05,1,1]},
-      uTime:{value:0}, uLight:{value:0},
+      uHeightRatio:{value:1}, uTime:{value:0}, uLight:{value:0},
     };
     const sky = new Transform();
     const points = new Geometry(gl,{seed:{size:4,data:cometParticles(maxCometParticles)}});
@@ -63,10 +63,11 @@ export function createCometWebGL(canvas: HTMLCanvasElement): CometRenderer {
       kind:'webgl',
       resize(frame) {
         renderer.dpr = frame.scale;
-        renderer.setSize(frame.width,frame.height);
+        renderer.setSize(frame.width,frame.drawHeight);
         uniforms.uHead.value = [...frame.head];
         uniforms.uAxis.value = [...frame.axis];
         uniforms.uFrame.value = [frame.aspect,frame.radius,frame.tail,frame.scale];
+        uniforms.uHeightRatio.value = frame.drawHeight / frame.height;
         points.setDrawRange(0,Math.round(frame.particles * Math.min(1,.63+frame.scale*.37)));
       },
       draw(seconds,light) {
