@@ -3,7 +3,6 @@
 import { useCallback,useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppearanceControls, useAppearance } from './appearance';
 import {useSystemVisualState,hasSystemIdentity,SystemHeaderIdentity,SystemHeaderBackground,SystemMainBackground} from './system-identity';
-import {ContextHelp} from './context-help';
 import { ContentExportDialog } from './content-export';
 import { ContentImportReceipt,contentDragOver,contentDrop } from './content-import';
 import { readContentFile,importReceipt,SHEET_FILE_ACCEPT,type ImportedContent } from '../lib/content-file';
@@ -30,7 +29,7 @@ import { SHEET_DIE_PATHS } from '../lib/sheet-die-paths';
 import { deferEditor } from './deferred-editor';
 import { RulesLibrary } from './rules-library';
 import { PlayerSpaceProvider, ProfileControl, RPGCalendar, TestNotice, usePlayer } from './player-space';
-import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, CircleHelp, Copy, Dices, Download, ExternalLink, FilePlus2, FileText, FolderOpen, GripVertical, Home, Layers3, LockKeyhole, Menu, MoreHorizontal, Pencil, Plus, Search, Shield, Sparkles, Trash2, Upload, UserRound, X, Eye, Settings2, CheckCircle2, CalendarDays, Compass } from 'lucide-react';
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, Copy, Dices, Download, ExternalLink, FilePlus2, FileText, FolderOpen, GripVertical, Home, Layers3, LockKeyhole, Menu, MoreHorizontal, Pencil, Plus, Search, Shield, Sparkles, Trash2, Upload, UserRound, X, Eye, Settings2, CheckCircle2, CalendarDays, Compass } from 'lucide-react';
 import { makeSheet, parseSheet, copySheet, bindSheetToRulebook, syncSheetSystem, characterFromRulebook, withRulebookSheetTemplate, AB10_RULEBOOK_ID, uid, makeAB10Rulebook, addRulebook, type Rulebook, type Sheet, type PDF } from '../lib/model';
 
 type Page=PlatformPage;
@@ -94,7 +93,7 @@ function PlatformApp(){
   const [viewingPdf,setViewingPdf]=useState<PDF|null>(null);
   const [exporting,setExporting]=useState<Sheet|null>(null),[receipt,setReceipt]=useState('');
   const [toast,setToast]=useState('');const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const [modal,setModal]=useState<'new'|'pdf'|'help'|null>(null);const [confirm,setConfirm]=useState<{title:string;text:string;action:()=>void}|null>(null);
+  const [modal,setModal]=useState<'new'|'pdf'|null>(null);const [confirm,setConfirm]=useState<{title:string;text:string;action:()=>void}|null>(null);
   const [settings,setSettings]=useState<'orbital'|'classic'|'registration'|null>(null);
   const [firstStepsZone,setFirstStepsZone]=useState<FirstStepsZone|null>(null);
   const [busy,setBusy]=useState(false);const [formError,setFormError]=useState('');
@@ -356,7 +355,7 @@ function PlatformApp(){
           {contextBook&&<><span className="header-context-separator" aria-hidden="true">×</span><SystemHeaderIdentity book={contextBook} state={visualState} onSwitch={()=>browseSystems()}/></>}
         </div>
         <nav className="global-top-nav" aria-label="Áreas da plataforma">{(['home','rules','sheet','pdfs','agenda'] as Page[]).map(id=><button type="button" key={id} aria-current={area===id?'page':undefined} onClick={()=>selectSection(id)}>{names[id]}</button>)}</nav>
-        <div className="header-right"><IconButton label={'Ajuda de '+names[area]} className="icon-button contextual-help-trigger" aria-haspopup="dialog" onClick={()=>openModal('help')}><CircleHelp size={19}/></IconButton><AppearanceControls {...appearance} open={!!settings} onOpen={()=>setSettings(style)} onClose={()=>{
+        <div className="header-right"><AppearanceControls {...appearance} helpArea={area} open={!!settings} onOpen={()=>setSettings(style)} onClose={()=>{
           if (settings!=='classic' || orbital) firstSteps.settingsClosed();
           setSettings(null);
         }}/><span className="private-badge"><Sparkles size={12}/> VERSÃO DE TESTE · v{SITE_VERSION}</span><ProfileControl entrySignal={firstSteps.cue==='entry'} onRegistered={orbital?()=>setSettings('registration'):undefined} onOpenAgenda={()=>navigate({page:'agenda'})}/></div>
@@ -440,7 +439,6 @@ function PlatformApp(){
     {pendingEditorAction&&<Modal title="Modelo com alterações pendentes" onClose={()=>setPendingEditorAction(null)}><p className="modal-intro">Salve o modelo antes de trocar de ficha, ou descarte as alterações para seguir. O modelo salvo e os personagens existentes serão mantidos.</p><div className="modal-footer"><button type="button" className="button secondary" onClick={()=>setPendingEditorAction(null)}>Continuar edição</button><button type="button" className="button danger" onClick={()=>{const action=pendingEditorAction;setPendingEditorAction(null);action();}}>Descartar e seguir</button></div></Modal>}
     {modal==='pdf'&&<Modal title="Adicionar à biblioteca" onClose={()=>{if(!busy)setModal(null);}}><p className="modal-intro">Teste a organização da biblioteca. O arquivo fica só nesta página e se perde ao recarregar.</p><form onSubmit={uploadPdf}><label className="upload-zone"><Upload size={27}/><strong>{pdfFile?pdfFile.name:'Escolher arquivo PDF'}</strong><span>{pdfFile?size(pdfFile.size):'Até 20 MB · Clique para selecionar'}</span><input type="file" accept="application/pdf,.pdf" aria-label="Arquivo PDF" disabled={busy} onChange={e=>{const file=e.target.files?.[0]||null;setPdfFile(file);if(file&&!pdfTitle)setPdfTitle(file.name.replace(/\.pdf$/i,''));}}/></label><label className="form-label">Título<input name="title" maxLength={200} required value={pdfTitle} onChange={e=>setPdfTitle(e.target.value)} placeholder="Título do material"/></label><label className="form-label">Categoria<select name="category">{categories.map(c=><option key={c}>{c}</option>)}</select></label><label className="form-label">Descrição <span>opcional</span><textarea name="description" maxLength={1000} rows={2} placeholder="O que encontramos neste material?"/></label>{formError&&<p className="form-error" role="alert">{formError}</p>}<div className="modal-footer"><button className="button secondary" type="button" disabled={busy} onClick={()=>setModal(null)}>Cancelar</button><button className="button primary" disabled={busy} type="submit">{busy?<><span className="spinner"/> Enviando...</>:<><Plus size={16}/> Adicionar PDF</>}</button></div></form></Modal>}
     {confirm&&<Modal title={confirm.title} onClose={()=>setConfirm(null)}><p className="modal-intro">{confirm.text}</p><div className="modal-footer"><button className="button secondary" onClick={()=>setConfirm(null)}>Cancelar</button><button className="button danger" onClick={()=>{confirm.action();setConfirm(null);}}>Remover <Trash2 size={15}/></button></div></Modal>}
-    {modal==='help'&&<Modal title={'Ajuda de '+names[area]} onClose={()=>setModal(null)}><ContextHelp initialArea={area}/><button className="button primary full" onClick={()=>setModal(null)}>Concluir <Check size={15}/></button></Modal>}
     {viewingPdf&&<Modal title={viewingPdf.title} className="orbital-pdf-viewer" wide onClose={()=>setViewingPdf(null)}>
       <div className="orbital-pdf-viewer-tools"><span>{viewingPdf.category} · {size(viewingPdf.size)}</span><a className="button secondary" href={viewingPdf.url} download={viewingPdf.filename}><Download size={16}/> Baixar</a><a className="text-button" href={viewingPdf.url} target="_blank" rel="noreferrer">Abrir em outra aba <ExternalLink size={15}/></a></div>
       <iframe src={viewingPdf.url} title={'Documento PDF '+viewingPdf.title}/>

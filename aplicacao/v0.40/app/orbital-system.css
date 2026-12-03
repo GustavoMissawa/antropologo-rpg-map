@@ -153,11 +153,22 @@
 .rules-orbital .orbital-heading-copy h1 { font-size: clamp(23px, 2.8vw, 38px); }
 .rules-orbital .orbital-heading-copy p { margin-top: 4px; }
 .rules-orbital .ruleset-compact-context {
-  padding: 9px 0;
+  gap: clamp(10px, 1.35vw, 19px);
+  padding: 12px 16px;
   margin-bottom: 0;
-  border-width: 1px 0 0;
-  border-radius: 0;
-  background: none;
+  border: 1px solid var(--workspace-glass-line);
+  border-radius: 12px;
+  background: var(--workspace-glass);
+  box-shadow: var(--workspace-glass-shadow);
+}
+/* Lift the model actions above the map and sticky chapter index. */
+.rules-orbital .ruleset-reader-top:has(.system-sheet-trigger[aria-expanded='true']) {
+  position: relative;
+  z-index: 2;
+}
+.rules-orbital .compact-sheet-link .system-sheet-label p {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .rules-orbital .is-readonly:not(.has-sheet-model) .ruleset-compact-context { display: none; }
 .rules-orbital .rules-layout {
@@ -169,11 +180,18 @@
   position: sticky;
   top: calc(var(--platform-header-height, 68px) + 15px);
   align-self: start;
-  border: 1px solid var(--workspace-border);
-  background: var(--workspace-paper);
+  border: 1px solid var(--workspace-glass-line);
+  border-radius: 12px;
+  background: var(--workspace-glass);
+  box-shadow: var(--workspace-glass-shadow);
   margin: 0;
 }
-.rules-orbital .rule-index .rule-tree { max-height: min(56dvh, 620px); }
+.rules-orbital .rule-index .rule-tree {
+  min-height: 0;
+  max-height: min(56dvh, 620px);
+  scroll-padding-block: 4px;
+}
+.rules-orbital .rule-index .rule-tree :focus-visible { outline-offset: -2px; }
 .rules-orbital:has(.rules-content:is([data-orbital-view="exploration"],[data-orbital-view="focus"])) :is(.rule-index,.rules-index-drawer) .search {
   background: var(--workspace-raised);
   border-color: var(--workspace-border);
@@ -373,7 +391,12 @@
   }
   .rules-orbital .ruleset-compact-context { width: 100%; }
   .rules-orbital .ruleset-reader-top .orbital-heading-actions .button { min-height: 44px; width: auto; }
-  .rules-orbital .ruleset-compact-context .compact-sheet-link { width: 100%; }
+  .rules-orbital .ruleset-compact-context .compact-sheet-link {
+    width: 100%;
+    border-color: var(--workspace-glass-line);
+    background: var(--workspace-glass);
+    box-shadow: var(--workspace-glass-shadow);
+  }
 }
 @media (max-width: 500px) {
   .rules-orbital .ruleset-reader-top>.orbital-workspace-heading { grid-template-columns: minmax(0, 1fr); gap: 8px; }

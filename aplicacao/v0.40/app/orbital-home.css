@@ -200,15 +200,15 @@
   box-shadow: 0 0 10px var(--orbit-control-glow, #df9a41a1);
 }
 
-.orbital-chrome .topbar :is(.contextual-help-trigger, .appearance-trigger, .profile-avatar) {
+.orbital-chrome .topbar .profile-avatar {
   color: var(--orbit-ink);
   background: var(--orbit-control);
   border-color: var(--orbit-control-line);
   box-shadow: none;
 }
-.orbital-chrome .topbar :is(.contextual-help-trigger, .appearance-trigger):hover,
+.orbital-chrome .topbar .appearance-trigger:hover,
 .orbital-chrome .topbar .profile-trigger:hover .profile-avatar { background: var(--orbit-control-hover); }
-.orbital-chrome .topbar :is(.header-language, .profile-trigger) { color: var(--orbit-ink); }
+.orbital-chrome .topbar :is(.header-language, .appearance-trigger, .profile-trigger) { color: var(--orbit-ink); }
 .orbital-chrome .topbar .profile-trigger { min-height: 44px; }
 .orbital-chrome :is(.topbar, .orbital-home) button:focus-visible {
   outline: 2px solid var(--orbit-control-accent);
@@ -390,6 +390,7 @@
   overflow: visible;
 }
 .orbital-rail { opacity: .78; }
+.orbital-rail path { stroke-width: 1.6; stroke-linecap: round; }
 .orbital-rail-edge { stop-color: var(--orbit-wire, #f5bc63); }
 .orbital-rail-warm { stop-color: var(--orbit-wire, #e6a756); }
 .orbital-rail-cool { stop-color: var(--orbit-wire, #eac67a); }
@@ -700,12 +701,11 @@
   .orbital-chrome .topbar .global-top-nav { justify-content: space-between; gap: 0; }
   .orbital-chrome .topbar .global-top-nav button { font-size: 10px; letter-spacing: .07em; }
   .orbital-chrome .topbar .header-right { gap: 5px; }
-  .orbital-chrome .topbar :is(.appearance-trigger, .contextual-help-trigger, .profile-trigger) {
+  .orbital-chrome .topbar :is(.appearance-trigger, .profile-trigger) {
     min-width: 44px;
     min-height: 44px;
     justify-content: center;
   }
-  .orbital-chrome .topbar .contextual-help-trigger { display: inline-flex; }
   .orbital-chrome .topbar .profile-trigger-label { display: none; }
   .orbital-list h2 { letter-spacing: .10em; }
   .orbital-shortcut { gap: 7px; font-size: 13px; }
