@@ -9,3 +9,5 @@ Conferidos os temas claro e escuro no Chromium a 390, 971 e 1253 px, incluindo o
 A faixa de edição e ficha-modelo ganhou um efeito de vidro líquido separado. O filtro SVG desvia a imagem do fundo junto às bordas e conserva o centro. No celular, a ficha-modelo usa desfoque e reflexos próprios. O vidro fica opaco quando o navegador solicita menos transparência.
 
 Validação em Chromium a 999 e 390 px nos dois temas, incluindo o menu Vincular e alto contraste. Uma comparação com fundo de listras confirmou a distorção nas bordas e o centro estável.
+
+No leitor orbital, Seu conjunto e Ficha-modelo agora têm contornos de vidro independentes. Os blocos ficam lado a lado em telas largas e empilhados no celular. A separação e o menu Vincular foram conferidos nos dois temas, a 1080, 390 e 320 px.
