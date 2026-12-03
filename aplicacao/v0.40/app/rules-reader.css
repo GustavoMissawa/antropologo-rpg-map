@@ -5,6 +5,7 @@
 .rules-reader .ruleset-header-actions{flex-shrink:0;gap:9px}
 .rules-reader .ruleset-mobile-description,.rules-reader .ruleset-index-trigger{display:none}
 .rules-reader .ruleset-compact-context{display:grid;grid-template-columns:minmax(155px,auto) auto minmax(0,1fr);align-items:center;gap:16px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;background:var(--paper);margin-bottom:22px;min-width:0}
+.ruleset-context-block{display:contents}
 .rules-reader .ruleset-context-info{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:13px;line-height:1.6;color:var(--muted)}
 .rules-reader .ruleset-context-info>span:first-child{display:flex;align-items:center;gap:7px;color:var(--ink)}
 .rules-reader .ruleset-topic-count{font-size:12px}
