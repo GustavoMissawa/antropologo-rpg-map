@@ -57,16 +57,11 @@
 
 .comet-workspace .orbital-workspace-heading::before { content: none; }
 
-.comet-workspace .orbital-collection-sidebar {
-  background: linear-gradient(90deg, var(--workspace-paper), color-mix(in srgb, var(--workspace-paper) 65%, transparent));
-}
-
 @media (max-width: 640px) {
   .orbital-chrome .main-wrap.comet-workspace {
     --comet-scene-height: clamp(415px, 61svh, 545px);
     --comet-open-space: clamp(116px, 15svh, 138px);
   }
-  .comet-workspace .orbital-collection-sidebar { background: var(--workspace-paper); }
 }
 
 /* The same comet canvas stays mounted through both handoffs. */

@@ -120,7 +120,7 @@ test('Rubi e Âmbar mantêm texto legível nas superfícies dos dois modos',asyn
  }
 });
 
-test('As configurações da Home Orbital exibem a versão e preservam as preferências de aparência', async () => {
+test('Configurações reúne Ajuda e versão e preserva as preferências de aparência', async () => {
  const {act, clickButton, mountPlatform} = await import('./helpers/platform-dom.mjs');
  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
  Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:window.localStorage});
@@ -131,12 +131,20 @@ test('As configurações da Home Orbital exibem a versão e preservam as prefer�
   await clickButton(host, 'Configurações');
   const dialog = host.querySelector('.appearance-dialog[open]');
   assert.ok(dialog);
-  const [appearance, about] = dialog.querySelectorAll('[role="tab"]');
+  assert.equal(host.querySelector('.contextual-help-trigger'), null);
+  const [appearance, help, about] = dialog.querySelectorAll('.settings-tabs [role="tab"]');
+  const helpPanel = document.getElementById(help.getAttribute('aria-controls'));
   const aboutPanel = document.getElementById(about.getAttribute('aria-controls'));
   assert.equal(appearance.getAttribute('aria-selected'), 'true');
   assert.equal(aboutPanel.hidden, true);
   await act(async () => appearance.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true})));
+  assert.equal(document.activeElement, help);
+  assert.equal(helpPanel.hidden, false);
+  assert.equal(helpPanel.querySelector('[aria-selected="true"]').textContent, 'Visão geral');
+  assert.match(helpPanel.textContent, /Escolha por onde começar/);
+  await act(async () => help.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true})));
   assert.equal(document.activeElement, about);
+  assert.equal(helpPanel.hidden, true);
   assert.equal(about.getAttribute('aria-selected'), 'true');
   assert.equal(aboutPanel.hidden, false);
   assert.equal(aboutPanel.querySelector('h3').textContent, 'Sobre o ANTROPOLOGO RPG');
@@ -145,7 +153,7 @@ test('As configurações da Home Orbital exibem a versão e preservam as prefer�
   ]);
   assert.equal(aboutPanel.querySelector('h4').textContent, 'Histórico de atualizações');
   assert.ok(!dialog.textContent.includes('Restaurar aparência padrão'));
-  await act(async () => about.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowLeft', bubbles:true})));
+  await act(async () => about.dispatchEvent(new KeyboardEvent('keydown', {key:'Home', bubbles:true})));
   assert.equal(document.activeElement, appearance);
   assert.equal(aboutPanel.hidden, true);
   await act(async () => dialog.querySelector('input[name="appearance-mode"][value="dark"]').click());

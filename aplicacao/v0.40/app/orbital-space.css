@@ -78,9 +78,10 @@
   width: 100%;
   min-height: 62px;
   padding: 8px 13px;
-  border: 1px solid var(--workspace-border, var(--orbit-control-line));
+  border: 1px solid var(--workspace-glass-line, var(--orbit-control-line));
   border-radius: 9px;
-  background: var(--workspace-paper, var(--orbit-node-bg));
+  background: var(--workspace-glass, var(--orbit-node-bg));
+  box-shadow: var(--workspace-glass-shadow, none);
   color: var(--orbit-ink);
   text-align: left;
 }

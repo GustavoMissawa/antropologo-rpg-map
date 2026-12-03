@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, Compass, Info, LayoutGrid, Moon, Palette, RotateCcw, Settings, Sun, X } from 'lucide-react';
+import { Check, CircleHelp, Compass, Info, LayoutGrid, Moon, Palette, RotateCcw, SlidersHorizontal, Sun, X } from 'lucide-react';
 import { applyOrbitalColors, defaultAppearance, palettes, secondaryPalettes, recommendedSecondary, parseAppearance, paletteFaviconURL, type Appearance } from '../lib/appearance';
 import { SITE_RELEASE } from '../lib/site-version';
+import {ContextHelp, type HelpArea} from './context-help';
 
 const settingsSections = [
   { id: 'appearance', label: 'Aparência', Icon: Palette },
+  { id: 'help', label: 'Ajuda', Icon: CircleHelp },
   { id: 'about', label: 'Sobre', Icon: Info },
 ] as const;
 
@@ -91,7 +93,7 @@ function AppearancePreferences({value,onChange,saveError}: AppearancePreferences
   </>;
 }
 
-function SettingsDialog({ value, onChange, onClose, saveError }: AppearancePreferencesProps & { onClose: () => void }) {
+function SettingsDialog({ value, onChange, helpArea, onClose, saveError }: AppearancePreferencesProps & { helpArea: HelpArea; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const tabRefs = useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({});
   const [section, setSection] = useState<SettingsSection>('appearance');
@@ -114,9 +116,12 @@ function SettingsDialog({ value, onChange, onClose, saveError }: AppearancePrefe
         next = 'about';
         break;
       case 'ArrowLeft':
-      case 'ArrowRight':
-        next = section === 'appearance' ? 'about' : 'appearance';
+      case 'ArrowRight': {
+        const current = settingsSections.findIndex(item => item.id === section);
+        const offset = event.key === 'ArrowRight' ? 1 : -1;
+        next = settingsSections[(current + offset + settingsSections.length) % settingsSections.length].id;
         break;
+      }
       default:
         return;
     }
@@ -153,6 +158,9 @@ function SettingsDialog({ value, onChange, onClose, saveError }: AppearancePrefe
     <section id={`${id}-panel-appearance`} role="tabpanel" aria-labelledby={`${id}-tab-appearance`} hidden={section !== 'appearance'}>
       <AppearancePreferences value={value} onChange={onChange} saveError={saveError}/>
     </section>
+    <section id={`${id}-panel-help`} role="tabpanel" aria-labelledby={`${id}-tab-help`} hidden={section !== 'help'}>
+      {section === 'help' && <ContextHelp initialArea={helpArea}/>}
+    </section>
     <section id={`${id}-panel-about`} role="tabpanel" aria-labelledby={`${id}-tab-about`} hidden={section !== 'about'} tabIndex={0}>
       <h3 className="settings-about-title">Sobre o ANTROPOLOGO RPG</h3>
       <dl className="settings-release">
@@ -175,6 +183,7 @@ function SettingsDialog({ value, onChange, onClose, saveError }: AppearancePrefe
       </dl>
       <section className="settings-history" aria-labelledby={`${id}-history`}>
         <h4 id={`${id}-history`}>Histórico de atualizações</h4>
+        <p>Ajustes visuais nos painéis, no arco orbital e nos controles do cabeçalho.</p>
         <p>Orbital é o estilo padrão das bibliotecas, editores e Agenda. Em Aparência, Clássico mantém a apresentação e a navegação anteriores.</p>
       </section>
     </section>
@@ -209,14 +218,14 @@ export function useAppearance() {
   return {value, onChange:apply, saveError};
 }
 
-export function AppearanceControls({open, onOpen, onClose, ...preferences}: AppearancePreferencesProps & {
-  open: boolean; onOpen: () => void; onClose: () => void;
+export function AppearanceControls({open, helpArea, onOpen, onClose, ...preferences}: AppearancePreferencesProps & {
+  open: boolean; helpArea: HelpArea; onOpen: () => void; onClose: () => void;
 }) {
   return <>
     <div className="appearance-controls">
       <span className="header-language" lang="pt-BR" aria-label="Idioma: português" title="Português (Brasil)">PT</span>
-      <button type="button" className="appearance-trigger" aria-label="Configurações" aria-haspopup="dialog" title="Configurações" onClick={onOpen}><Settings size={17} aria-hidden="true"/><span>Configurações</span></button>
+      <button type="button" className="appearance-trigger" aria-label="Configurações" aria-haspopup="dialog" title="Configurações" onClick={onOpen}><SlidersHorizontal size={22} strokeWidth={1.8} aria-hidden="true"/></button>
     </div>
-    {open && <SettingsDialog {...preferences} onClose={onClose}/>}
+    {open && <SettingsDialog {...preferences} helpArea={helpArea} onClose={onClose}/>}
   </>;
 }

@@ -26,7 +26,7 @@
   box-shadow: 0 0 10px var(--orbit-wire), 0 0 26px var(--orbit-glow-strong);
 }
 
-.orbital-home-mode .topbar :is(.contextual-help-trigger svg, .appearance-trigger svg, .profile-avatar),
+.orbital-home-mode .topbar :is(.appearance-trigger svg, .profile-avatar),
 .orbital-home :is(.orbital-node-icon, .orbital-shortcut svg) {
   transition: opacity 200ms ease-out;
 }
@@ -35,7 +35,7 @@
 }
 
 @media (forced-colors: none) {
-  .orbital-home-mode[data-attention-cue] .topbar :is(.contextual-help-trigger svg, .appearance-trigger svg),
+  .orbital-home-mode[data-attention-cue] .topbar .appearance-trigger svg,
   .orbital-home-mode[data-attention-cue='systems'] .topbar .profile-avatar,
   .orbital-home[data-first-steps='entry'] :is(.orbital-node-dot, .orbital-node-icon, .orbital-shortcut svg),
   .orbital-home[data-first-steps='systems'] .orbital-node:not([data-first-steps='true']) :is(.orbital-node-dot, .orbital-node-icon),
@@ -69,7 +69,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .orbital-home .orbital-node-dot,
-  .orbital-home-mode .topbar :is(.contextual-help-trigger svg, .appearance-trigger svg, .profile-avatar),
+  .orbital-home-mode .topbar :is(.appearance-trigger svg, .profile-avatar),
   .orbital-home :is(.orbital-node-icon, .orbital-shortcut svg),
   .orbital-chrome .topbar .profile-avatar::after,
   .orbital-chrome .topbar .profile-trigger[data-entry-signal='true'] .profile-avatar::after,
