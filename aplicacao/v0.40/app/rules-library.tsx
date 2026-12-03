@@ -21,6 +21,31 @@ import type { OrbitalView } from '../lib/orbital-camera';
 
 const RuleTopicEditor = deferEditor(() => import('./rule-topic-editor.tsx').then(module => module.RuleTopicEditor), 'o editor de regras');
 
+function RulesetGlassLens() {
+  return (
+    <svg className="ruleset-glass-lens" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="ruleset-glass-refraction" x="0%" y="0%" width="100%" height="100%"
+          primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
+          {/* Red and green bend the horizontal and vertical edges. Blue stays neutral. */}
+          <feFlood floodColor="#808080" result="center"/>
+          <feFlood x="0" y="0" width="1" height=".15" floodColor="#80ee80" result="top"/>
+          <feFlood x="0" y=".85" width="1" height=".15" floodColor="#801280" result="bottom"/>
+          <feFlood x="0" y="0" width=".034" height="1" floodColor="#ee8080" result="left"/>
+          <feFlood x=".966" y="0" width=".034" height="1" floodColor="#128080" result="right"/>
+          <feMerge>
+            <feMergeNode in="center"/><feMergeNode in="top"/><feMergeNode in="bottom"/>
+            <feMergeNode in="left"/><feMergeNode in="right"/>
+          </feMerge>
+          <feGaussianBlur stdDeviation=".014 .055" edgeMode="duplicate" result="rim"/>
+          <feDisplacementMap in="SourceGraphic" in2="rim" scale=".025" xChannelSelector="R" yChannelSelector="B" result="horizontal"/>
+          <feDisplacementMap in="horizontal" in2="rim" scale=".25" xChannelSelector="B" yChannelSelector="G"/>
+        </filter>
+      </defs>
+    </svg>
+  );
+}
+
 type Props={orbital?:boolean;systemApproach:RefObject<SystemApproach|null>;approaching:boolean;createRequested?:boolean;onCreateRequestHandled?:()=>void;books:Rulebook[];onChange:(update:(books:Rulebook[])=>Rulebook[])=>void;activeId:string|null;onActiveChange:(id:string|null)=>void;topicId?:string;anchorId?:string;view?:'orbit';onTopicChange:(topicId?:string,anchorId?:string,replace?:boolean,view?:'orbit')=>boolean;notify:(message:string)=>void;characters:Sheet[];onEditTemplate:(book:Rulebook,createNew?:boolean)=>void;onLinkTemplate:(book:Rulebook,sheet:Sheet|undefined)=>void;onCreateCharacter:(book:Rulebook)=>void;onImportCharacter:(result:ImportedContent)=>void;unsavedTemplateBookId?:string;onEditorDirtyChange?:(dirty:boolean)=>void};
 const statuses={draft:'Rascunho',test:'Em teste',canon:'Canônico'};
 function RulesetVisual({book}:{book:Rulebook}){const [broken,setBroken]=useState(false);return <span className="ruleset-cover-title ruleset-visual">{book.id===AB10_RULEBOOK_ID?<AB10Logo/>:book.logo&&!broken?<img src={book.logo} alt={'Logo de '+book.name} onError={()=>setBroken(true)}/>:<span className="ruleset-name-fallback">{book.name}</span>}</span>;}
@@ -160,7 +185,7 @@ export function RulesLibrary({orbital=false,systemApproach,approaching,createReq
     <div className="page-eyebrow">{fixed?'ABSOLUTE 10 / CONJUNTO FIXO':'SEU SISTEMA, SUAS HISTÓRIAS'}</div>
     <div className="page-title-row ruleset-title"><div className="ruleset-heading-copy"><h1>{book.name}<span className="accent">.</span></h1><p className="ruleset-desktop-description">{book.description||'Organize o seu sistema em capítulos e subseções.'}</p>{book.description&&<details className="ruleset-mobile-description"><summary><Info size={14}/> Sobre o sistema</summary><p>{book.description}</p></details>}</div><div className="action-group wrap ruleset-header-actions">{readerActions}</div></div>
    </>}
-   <div className="ruleset-compact-context"><div className="ruleset-context-info"><span>{fixed?<><LockKeyhole size={14}/> Conjunto fixo · somente consulta</>:<><BookOpen size={14}/> Seu conjunto · edição livre</>}</span><span className="ruleset-topic-count">{total}/{MAX_RULE_TOPICS} tópicos</span></div>{!fixed&&<button type="button" className="button secondary ruleset-edit" onClick={()=>{setMetadata({id:book.id,name:book.name,description:book.description,logo:book.logo,dice:book.dice,visuals:book.visuals});}}><Pencil size={16}/> Editar sistema</button>}
+   <div className="ruleset-compact-context">{orbital && <RulesetGlassLens/>}<div className="ruleset-context-info"><span>{fixed?<><LockKeyhole size={14}/> Conjunto fixo · somente consulta</>:<><BookOpen size={14}/> Seu conjunto · edição livre</>}</span><span className="ruleset-topic-count">{total}/{MAX_RULE_TOPICS} tópicos</span></div>{!fixed&&<button type="button" className="button secondary ruleset-edit" onClick={()=>{setMetadata({id:book.id,name:book.name,description:book.description,logo:book.logo,dice:book.dice,visuals:book.visuals});}}><Pencil size={16}/> Editar sistema</button>}
    <RulebookSheetLink notify={notify} key={book.id} book={book} characters={characters} onCreate={()=>guarded(()=>onEditTemplate(book,true))} onOpen={()=>guarded(()=>onEditTemplate(book))} onCharacter={()=>guarded(()=>onCreateCharacter(book))} onLink={source=>onLinkTemplate(book,source)} onUnlink={()=>onLinkTemplate(book,undefined)}/>
    </div><button ref={indexTrigger} type="button" className="button secondary ruleset-index-trigger" disabled={!total} aria-haspopup="dialog" aria-expanded={indexOpen} onClick={()=>setIndexOpen(true)}><ListTree size={18}/> Índice <span>{total}</span></button>
    </div>
