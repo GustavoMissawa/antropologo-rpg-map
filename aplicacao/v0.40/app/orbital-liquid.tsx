@@ -1,137 +1,135 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { liquidRefractionScale } from './galaxy-liquid';
+import { createNebulaFlow, type GalaxyLiquidFrame } from './galaxy-liquid';
 
-const scope = '.rules-orbital';
-const honeyLifetime = 1350;
 type Point = {x: number; y: number};
+const excluded = '.rule-index,.rules-index-drawer,dialog,[role="dialog"],.system-sheet-options';
 
-function smooth(value: number) {
-  const t = Math.min(1, Math.max(0, value));
+function smoothEdge(distance: number, width: number) {
+  const t = Math.min(1, Math.max(0, distance / width));
   return t * t * (3 - 2 * t);
-}
-
-// Signed distance from a rounded card, negative on the inside.
-function cardDistance(x: number, y: number, box: DOMRect) {
-  const dx = Math.abs(x - box.left - box.width / 2) - box.width / 2 + 20;
-  const dy = Math.abs(y - box.top - box.height / 2) - box.height / 2 + 20;
-  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(0, Math.max(dx, dy)) - 20;
 }
 
 export function OrbitalLiquid({bookId}: {bookId: string}) {
   const marker = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const reader = marker.current?.closest<HTMLElement>(scope);
-    const wrap = reader?.closest('.main-wrap');
-    const galaxy = wrap?.querySelector<HTMLElement>('.orbital-shared-galaxy');
+    const reader = marker.current?.closest<HTMLElement>('.rules-orbital');
+    const galaxy = reader?.closest('.main-wrap')?.querySelector<HTMLElement>('.orbital-shared-galaxy');
     if (!reader || !galaxy) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active), (prefers-reduced-transparency: reduce)');
     const limit = matchMedia('(pointer: coarse)') ? 34 : 24;
     let frame = 0, lastFrame = 0;
-    let active = false;
-    let pointer: Point | undefined;
-    let honey: {head: Point; wake: Point; target: Point; pull: Point; strength: number; time: number} | undefined;
-    let index: DOMRect | undefined;
+    let field: ReturnType<typeof createNebulaFlow> | undefined;
+    let gridWidth = 0, gridHeight = 0;
     let bounds: DOMRect | undefined;
-    let raster: ImageData | undefined;
+    let index: DOMRect | undefined;
+    let pointer: Point | undefined;
+    let pending: {start: Point; end: Point} | undefined;
+    let wake: Point | undefined;
+    let carry = {x: 0, y: 0};
 
-    function stop() {
+    function send(field: ImageData | null) {
+      galaxy!.dispatchEvent(new CustomEvent<GalaxyLiquidFrame>('galaxyliquidframe', {detail: {bookId, field}}));
+    }
+
+    function suspend() {
       cancelAnimationFrame(frame);
       frame = lastFrame = 0;
-      pointer = honey = undefined;
-      if (active) {
-        galaxy!.dispatchEvent(new CustomEvent('galaxyliquidframe', {detail: null}));
-        active = false;
-      }
+      pointer = pending = wake = undefined;
+      carry = {x: 0, y: 0};
+    }
+
+    function reset() {
+      suspend();
+      if (field) send(null);
+      field = undefined;
     }
 
     function invalidate() {
-      bounds = index = undefined;
+      bounds = undefined;
+      pointer = undefined;
+      pending = undefined;
     }
 
     function tick(now: number) {
       frame = 0;
-      if (motion.matches || document.hidden) { stop(); return; }
+      if (motion.matches || document.hidden || galaxy!.dataset.galaxyVisible === 'false') { suspend(); return; }
       if (lastFrame && now - lastFrame < limit) { frame = requestAnimationFrame(tick); return; }
-      const elapsed = lastFrame ? Math.min(now - lastFrame, 100) : 16;
+      const elapsed = lastFrame ? Math.min(now - lastFrame, 70) : 16;
       lastFrame = now;
-      if (!honey || now - honey.time >= honeyLifetime) { stop(); return; }
-
-      if (!galaxy!.dataset.galaxyRenderer || galaxy!.dataset.galaxyVisible === 'false') { stop(); return; }
-      if (!bounds) {
-        bounds = galaxy!.getBoundingClientRect();
-        index = reader!.querySelector('.rule-index')?.getBoundingClientRect();
-        if (!bounds.width || !bounds.height) { stop(); return; }
-        const step = Math.max(5, bounds.width / 230, bounds.height / 190);
-        raster = new ImageData(Math.ceil(bounds.width / step), Math.ceil(bounds.height / step));
-      }
-
-      // Two damped followers stretch the nebula along the stroke. No oscillation.
-      const {head, wake, target, time} = honey;
-      const follow = 1 - Math.exp(-elapsed / 125);
-      const trail = 1 - Math.exp(-elapsed / 270);
-      head.x += (target.x - head.x) * follow;
-      head.y += (target.y - head.y) * follow;
-      wake.x += (head.x - wake.x) * trail;
-      wake.y += (head.y - wake.y) * trail;
-      honey.strength += (1 - honey.strength) * follow;
-      const fade = Math.exp(-(now - time) / 390) * smooth((honeyLifetime - now + time) / 190);
-      const strength = fade * honey.strength * 255 / liquidRefractionScale;
-
-      const {width, height, data: pixels} = raster!;
-      const radius = Math.max(110, Math.min(178, bounds.width * .17));
-      for (let row = 0, i = 0; row < height; row++) {
-        const y = bounds.top + (row + .5) * bounds.height / height;
-        for (let col = 0; col < width; col++, i += 4) {
-          const x = bounds.left + (col + .5) * bounds.width / width;
-          const headDistance = Math.hypot(x - head.x, y - head.y);
-          const wakeDistance = Math.hypot(x - wake.x, y - wake.y);
-          const influence = .74 * smooth(1 - headDistance / radius) + .46 * smooth(1 - wakeDistance / (radius * 1.22));
-          let pull = 0;
-          if (influence > 0) {
-            const edge = smooth(Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y) / 27);
-            const outsideIndex = index?.width && index.height ? smooth(cardDistance(x, y, index) / 14) : 1;
-            pull = influence * strength * edge * outsideIndex;
-          }
-          pixels[i] = 128 - honey.pull.x * pull;
-          pixels[i + 1] = 128 - honey.pull.y * pull;
-          pixels[i + 3] = 255;
+      const segment = pending;
+      pending = undefined;
+      if (segment) {
+        const dx = segment.end.x - segment.start.x, dy = segment.end.y - segment.start.y;
+        const distance = Math.hypot(dx, dy);
+        const scale = Math.min(1, 62 / Math.max(1, distance));
+        const subdivisions = Math.min(3, Math.max(1, Math.ceil(distance / 38)));
+        for (let part = 0; part < subdivisions; part++) {
+          const t = (part + .5) / subdivisions;
+          field!.push(segment.start.x + dx * t, segment.start.y + dy * t,
+            dx * scale * .66 / subdivisions, dy * scale * .66 / subdivisions, attenuation);
         }
+        // Carry is the remaining travel, not a spring towards the start shape.
+        carry.x = carry.x * .48 + dx * scale * .24;
+        carry.y = carry.y * .48 + dy * scale * .24;
+        wake = {...segment.end};
+      } else if (wake) {
+        const decay = Math.exp(-elapsed / 76);
+        const dx = carry.x * (1 - decay), dy = carry.y * (1 - decay);
+        field!.push(wake.x + dx * .5, wake.y + dy * .5, dx, dy, attenuation);
+        wake.x += dx;
+        wake.y += dy;
+        carry.x *= decay;
+        carry.y *= decay;
       }
-      galaxy!.dispatchEvent(new CustomEvent('galaxyliquidframe', {detail: raster}));
-      active = true;
-      frame = requestAnimationFrame(tick);
+      if (segment || wake) send(field!.image);
+      if (Math.hypot(carry.x, carry.y) > .27) frame = requestAnimationFrame(tick);
+      else {
+        lastFrame = 0;
+        wake = undefined;
+        carry = {x: 0, y: 0};
+      }
+    }
+
+    function attenuation(x: number, y: number) {
+      const edge = smoothEdge(Math.min(x, y, gridWidth - x, gridHeight - y), 26);
+      if (!edge || !index?.width || !bounds) return edge;
+      const px = bounds.left + x * bounds.width / gridWidth;
+      const py = bounds.top + y * bounds.height / gridHeight;
+      const distance = Math.max(index.left - px, px - index.right, index.top - py, py - index.bottom);
+      return edge * smoothEdge(distance, 14);
     }
 
     function stir(event: PointerEvent) {
-      if (motion.matches || document.hidden || !event.isPrimary || (event.target as Element).closest(
-        '.rule-index,.rules-index-drawer,dialog,[role="dialog"],.system-sheet-options')) {
+      if (motion.matches || document.hidden || !galaxy!.dataset.galaxyRenderer ||
+          galaxy!.dataset.galaxyVisible === 'false' || !event.isPrimary ||
+          (event.target as Element).closest(excluded)) {
         pointer = undefined;
         return;
       }
-      const now = performance.now();
-      const next = {x: event.clientX, y: event.clientY};
-      const delta = pointer ? {x: next.x - pointer.x, y: next.y - pointer.y} : {x: 0, y: 0};
-      const distance = Math.hypot(delta.x, delta.y);
-      if (distance > .7) {
-        const force = Math.min(2.5, 30 / distance);
-        const pull = {x: delta.x * force, y: delta.y * force};
-        if (!honey) honey = {head: {...pointer!}, wake: {...pointer!}, target: next, pull, strength: .15, time: now};
-        else {
-          honey.target = next;
-          honey.pull.x += (pull.x - honey.pull.x) * .32;
-          honey.pull.y += (pull.y - honey.pull.y) * .32;
-          honey.time = now;
+      if (!bounds) {
+        bounds = galaxy!.getBoundingClientRect();
+        index = reader!.querySelector('.rule-index')?.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) { bounds = undefined; return; }
+        if (!field) {
+          gridWidth = bounds.width;
+          gridHeight = bounds.height;
         }
       }
-      pointer = next;
-      if (!frame && honey) {
-        invalidate();
-        frame = requestAnimationFrame(tick);
+      const next = {
+        x: (event.clientX - bounds.left) * gridWidth / bounds.width,
+        y: (event.clientY - bounds.top) * gridHeight / bounds.height,
+      };
+      if (pointer && Math.hypot(next.x - pointer.x, next.y - pointer.y) >= .7) {
+        field ??= createNebulaFlow(gridWidth, gridHeight);
+        pending = {start: pending?.start ?? pointer, end: next};
+        if (!frame) frame = requestAnimationFrame(tick);
       }
+      pointer = next;
     }
+
     const release = () => { pointer = undefined; };
     const layout = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(invalidate);
     layout?.observe(reader);
@@ -142,10 +140,10 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
     reader.addEventListener('pointerup', release);
     window.addEventListener('scroll', invalidate, {passive: true});
     window.addEventListener('resize', invalidate, {passive: true});
-    document.addEventListener('visibilitychange', stop);
-    motion.addEventListener('change', stop);
+    document.addEventListener('visibilitychange', suspend);
+    motion.addEventListener('change', reset);
     return () => {
-      stop();
+      reset();
       layout?.disconnect();
       reader.removeEventListener('pointermove', stir);
       reader.removeEventListener('pointerdown', stir);
@@ -154,8 +152,8 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
       reader.removeEventListener('pointerup', release);
       window.removeEventListener('scroll', invalidate);
       window.removeEventListener('resize', invalidate);
-      document.removeEventListener('visibilitychange', stop);
-      motion.removeEventListener('change', stop);
+      document.removeEventListener('visibilitychange', suspend);
+      motion.removeEventListener('change', reset);
     };
   }, [bookId]);
 
