@@ -66,7 +66,7 @@ export function createNebulaFlow(viewWidth: number, viewHeight: number,
   const image = makeImage(width, height);
   const offsets = new Float32Array(width * height * 2);
   const previous = new Float32Array(offsets.length);
-  const reachScale = 1 / 3;
+  const reachScale = 2 / 3;
   const radius = Math.max(69, Math.min(126, Math.min(viewWidth, viewHeight) * .16)) * reachScale;
   const limit = radius * .72;
   const encoding = 255 / liquidRefractionScale;
@@ -114,7 +114,8 @@ export function createNebulaFlow(viewWidth: number, viewHeight: number,
         const longitudinal = (along - .12) / 1.37;
         const distance = longitudinal * longitudinal + across * across;
         if (distance >= 1) continue;
-        const weight = strength * (1 - distance) ** 2 * mask(px, py);
+        // Strong core, with a soft taper to zero at the edge of the sweep.
+        const weight = strength * (1 - distance) ** 3 * mask(px, py);
         if (!weight) continue;
 
         // One smooth brush: forward transport and lateral expansion of its wake.
