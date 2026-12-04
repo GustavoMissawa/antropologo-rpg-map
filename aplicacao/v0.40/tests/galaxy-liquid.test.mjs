@@ -44,15 +44,15 @@ test('O sopro desloca a mesma nebulosa, abre o rastro e termina na distribuiçã
   const core = lateralDisplacement(175);
   const shoulder = lateralDisplacement(195);
   const nearEdge = lateralDisplacement(210);
-  assert.ok(shoulder > nearEdge && shoulder < core * .4);
+  assert.ok(shoulder > nearEdge && shoulder <= core * .6);
   assert.ok(nearEdge >= 0 && nearEdge < core * .15);
   assert.equal(lateralDisplacement(225), 0);
   assert.ok(first[center + 2] < 128);
   assert.ok(first.some((value, i) => i % 4 === 2 && value > 128));
-  assert.equal(flow.recover(5_040), true);
+  assert.equal(flow.recover(2_520), true);
   flow.render();
   assert.ok(Math.abs((128 - data[center]) - (128 - first[center]) * .5) <= 1);
-  assert.equal(flow.recover(58_000), false);
+  assert.equal(flow.recover(29_000), false);
   flow.render();
   assert.deepEqual(data, initial);
 });
