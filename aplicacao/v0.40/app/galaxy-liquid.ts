@@ -55,8 +55,8 @@ export function nebulaDensity(rgba: Uint8Array | Uint8ClampedArray, width: numbe
   return {width: w, height: h, alpha};
 }
 
-// 0.55/s in the faster study, slowed by four. Recovery changes coordinates only.
-const returnRate = .1375;
+// 0.55/s in the faster study, slowed by two. Recovery changes coordinates only.
+const returnRate = .275;
 
 export function createNebulaFlow(viewWidth: number, viewHeight: number,
     makeImage = (width: number, height: number) => new ImageData(width, height)) {
@@ -95,7 +95,7 @@ export function createNebulaFlow(viewWidth: number, viewHeight: number,
         contact(x + tx * reach, y + ty * reach, source));
     }
     const t = bound((touchedGas - .035) / .16, 1);
-    const strength = t * t * (3 - 2 * t) * speed * reachScale * .5;
+    const strength = t * t * (3 - 2 * t) * speed * reachScale * .25;
     if (!strength) return false;
 
     previous.set(offsets);
@@ -115,7 +115,7 @@ export function createNebulaFlow(viewWidth: number, viewHeight: number,
         const distance = longitudinal * longitudinal + across * across;
         if (distance >= 1) continue;
         // Strong core, with a soft taper to zero at the edge of the sweep.
-        const weight = strength * (1 - distance) ** 5 * mask(px, py);
+        const weight = strength * (1 - distance) ** 4 * mask(px, py);
         if (!weight) continue;
 
         // One smooth brush: forward transport and lateral expansion of its wake.
