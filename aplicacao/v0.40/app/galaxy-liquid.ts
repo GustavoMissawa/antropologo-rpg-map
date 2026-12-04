@@ -115,7 +115,7 @@ export function createNebulaFlow(viewWidth: number, viewHeight: number,
         const distance = longitudinal * longitudinal + across * across;
         if (distance >= 1) continue;
         // Strong core, with a soft taper to zero at the edge of the sweep.
-        const weight = strength * (1 - distance) ** 3 * mask(px, py);
+        const weight = strength * (1 - distance) ** 5 * mask(px, py);
         if (!weight) continue;
 
         // One smooth brush: forward transport and lateral expansion of its wake.
