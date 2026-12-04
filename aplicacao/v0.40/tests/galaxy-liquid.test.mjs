@@ -37,12 +37,14 @@ test('O sopro desloca a mesma nebulosa, abre o rastro e termina na distribuiçã
   flow.render();
   const first = data.slice();
   assert.ok(first[center] < 128);
+  const at = x => (Math.floor(height / 2) * width + Math.floor(x * width / 490)) * 4;
+  assert.equal(first[at(208)], 128);
+  assert.equal(first[at(282)], 128);
   assert.ok(first[center + 2] < 128);
   assert.ok(first.some((value, i) => i % 4 === 2 && value > 128));
   assert.equal(flow.recover(5_040), true);
   flow.render();
-  const ratio = (128 - data[center]) / (128 - first[center]);
-  assert.ok(ratio > .45 && ratio < .55, String(ratio));
+  assert.ok(Math.abs((128 - data[center]) - (128 - first[center]) * .5) <= 1);
   assert.equal(flow.recover(58_000), false);
   flow.render();
   assert.deepEqual(data, initial);
