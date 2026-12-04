@@ -95,7 +95,7 @@ export function createNebulaFlow(viewWidth: number, viewHeight: number,
         contact(x + tx * reach, y + ty * reach, source));
     }
     const t = bound((touchedGas - .035) / .16, 1);
-    const strength = t * t * (3 - 2 * t) * speed * reachScale;
+    const strength = t * t * (3 - 2 * t) * speed * reachScale * .5;
     if (!strength) return false;
 
     previous.set(offsets);
