@@ -60,13 +60,14 @@ const returnRate = .1375;
 
 export function createNebulaFlow(viewWidth: number, viewHeight: number,
     makeImage = (width: number, height: number) => new ImageData(width, height)) {
-  const step = Math.max(7, viewWidth / 168, viewHeight / 128);
+  const step = Math.max(4, viewWidth / 168, viewHeight / 128);
   const width = Math.ceil(viewWidth / step), height = Math.ceil(viewHeight / step);
   const cellX = viewWidth / width, cellY = viewHeight / height;
   const image = makeImage(width, height);
   const offsets = new Float32Array(width * height * 2);
   const previous = new Float32Array(offsets.length);
-  const radius = Math.max(69, Math.min(126, Math.min(viewWidth, viewHeight) * .16));
+  const reachScale = 1 / 3;
+  const radius = Math.max(69, Math.min(126, Math.min(viewWidth, viewHeight) * .16)) * reachScale;
   const limit = radius * .72;
   const encoding = 255 / liquidRefractionScale;
 
@@ -94,7 +95,7 @@ export function createNebulaFlow(viewWidth: number, viewHeight: number,
         contact(x + tx * reach, y + ty * reach, source));
     }
     const t = bound((touchedGas - .035) / .16, 1);
-    const strength = t * t * (3 - 2 * t) * speed;
+    const strength = t * t * (3 - 2 * t) * speed * reachScale;
     if (!strength) return false;
 
     previous.set(offsets);
