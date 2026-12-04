@@ -488,3 +488,18 @@
     backdrop-filter: none;
   }
 }
+
+:is(.orbital-shared-galaxy, .orbital-workspace-universe)[data-liquid-warp] {
+  filter: url(#orbital-liquid);
+}
+
+@media not all and (prefers-reduced-transparency: reduce) {
+  @media (forced-colors: none) {
+    .rules-orbital[data-orbital-liquid] .ruleset-compact-context > :is(.ruleset-context-block, .compact-sheet-link) {
+      background: transparent;
+      box-shadow: inset 0 1px 1px var(--lens-glint), 0 4px 18px -12px var(--lens-depth);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}

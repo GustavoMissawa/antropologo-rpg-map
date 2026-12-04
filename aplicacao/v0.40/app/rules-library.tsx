@@ -16,6 +16,7 @@ import { RulebookSheetLink } from './rulebook-sheet-link';
 import { RulesIndex } from './rules-index';
 import { WorkspaceHeading } from './orbital-workspace';
 import { OrbitalSystemScene } from './orbital-system-scene';
+import { OrbitalLiquid } from './orbital-liquid';
 import type { SystemApproach } from '../lib/system-approach';
 import type { OrbitalView } from '../lib/orbital-camera';
 
@@ -77,6 +78,7 @@ export function RulesLibrary({orbital=false,systemApproach,approaching,createReq
  const missingTopic=!!book&&topicId!==undefined&&!requested;
  const selectedAnchor=anchorId&&requested&&ruleDocumentHeadings(requested.document).some(h=>h.id===anchorId)?anchorId:undefined;
  const sceneView:OrbitalView=(!orbital||editor||anchorId||topicId!==undefined&&view!=='orbit')?'reading':requested?'focus':'exploration';
+ const liquid = orbital && book && !approaching && sceneView !== 'reading';
  const indexSelection=editor?.id??(orbital&&sceneView==='exploration'?undefined:selected?.id);
  const total=book?countRules(book.chapters):0,canAdd=!!book&&!fixed&&total<MAX_RULE_TOPICS,filtered=book?filterRules(book.chapters,query):[];
  function guarded(action:()=>void){if(editor&&editorDirty){setPending(()=>action);return;}setEditor(null);markEditorDirty(false);setPending(null);action();}
@@ -150,7 +152,8 @@ export function RulesLibrary({orbital=false,systemApproach,approaching,createReq
  </>;
  const visibleBooks=books.filter(item=>(item.name+' '+item.description).toLocaleLowerCase('pt-BR').includes(libraryQuery.trim().toLocaleLowerCase('pt-BR')));
  const readerActions=book&&<><button type="button" className="button secondary ruleset-save" onClick={()=>download(book)}><Download size={17}/> Salvar regras</button>{!fixed&&<button type="button" className="button primary ruleset-add" disabled={!canAdd} onClick={()=>startChapter()}><Plus size={17}/> Novo capítulo</button>}</>;
- return <section className={"rules-library"+(book?" rules-reader"+(orbital?" rules-orbital":""):"")} aria-label="Biblioteca de conjuntos de regras" data-approaching={approaching||undefined} inert={approaching} onDragOver={contentDragOver} onDrop={e=>contentDrop(e,file=>{void importFile(file);},notify)}>
+ return <section className={"rules-library"+(book?" rules-reader"+(orbital?" rules-orbital":""):"")} aria-label="Biblioteca de conjuntos de regras" data-orbital-liquid={liquid ? true : undefined} data-approaching={approaching||undefined} inert={approaching} onDragOver={contentDragOver} onDrop={e=>contentDrop(e,file=>{void importFile(file);},notify)}>
+  {liquid&&<OrbitalLiquid bookId={book.id}/>}
   {receipt&&<ContentImportReceipt message={receipt} onClose={()=>setReceipt('')}/>}
   {exporting&&<ContentExportDialog content={exporting} onClose={()=>setExporting(null)} notify={notify}/>}
   <input ref={fileInput} type="file" accept={RULEBOOK_FILE_ACCEPT} aria-label="Arquivo de conjunto de regras" hidden onChange={e=>importFile(e.target.files?.[0])}/>
@@ -185,7 +188,7 @@ export function RulesLibrary({orbital=false,systemApproach,approaching,createReq
     <div className="page-eyebrow">{fixed?'ABSOLUTE 10 / CONJUNTO FIXO':'SEU SISTEMA, SUAS HISTÓRIAS'}</div>
     <div className="page-title-row ruleset-title"><div className="ruleset-heading-copy"><h1>{book.name}<span className="accent">.</span></h1><p className="ruleset-desktop-description">{book.description||'Organize o seu sistema em capítulos e subseções.'}</p>{book.description&&<details className="ruleset-mobile-description"><summary><Info size={14}/> Sobre o sistema</summary><p>{book.description}</p></details>}</div><div className="action-group wrap ruleset-header-actions">{readerActions}</div></div>
    </>}
-   <div className="ruleset-compact-context">{orbital && <RulesetGlassLens/>}
+   <div className="ruleset-compact-context">{orbital && !liquid && <RulesetGlassLens/>}
    <div className="ruleset-context-block"><div className="ruleset-context-info"><span>{fixed?<><LockKeyhole size={14}/> Conjunto fixo · somente consulta</>:<><BookOpen size={14}/> Seu conjunto · edição livre</>}</span><span className="ruleset-topic-count">{total}/{MAX_RULE_TOPICS} tópicos</span></div>{!fixed&&<button type="button" className="button secondary ruleset-edit" onClick={()=>{setMetadata({id:book.id,name:book.name,description:book.description,logo:book.logo,dice:book.dice,visuals:book.visuals});}}><Pencil size={16}/> Editar sistema</button>}</div>
    <RulebookSheetLink notify={notify} key={book.id} book={book} characters={characters} onCreate={()=>guarded(()=>onEditTemplate(book,true))} onOpen={()=>guarded(()=>onEditTemplate(book))} onCharacter={()=>guarded(()=>onCreateCharacter(book))} onLink={source=>onLinkTemplate(book,source)} onUnlink={()=>onLinkTemplate(book,undefined)}/>
    </div><button ref={indexTrigger} type="button" className="button secondary ruleset-index-trigger" disabled={!total} aria-haspopup="dialog" aria-expanded={indexOpen} onClick={()=>setIndexOpen(true)}><ListTree size={18}/> Índice <span>{total}</span></button>
