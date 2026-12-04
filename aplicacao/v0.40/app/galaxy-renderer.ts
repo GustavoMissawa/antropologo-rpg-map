@@ -2,12 +2,13 @@ import { cameraEye, diskFront, diskRight, galacticDiskAngle, projectWorld, ramp,
 import { galaxyColors, galaxyTiers, particleStride, type GalaxyGeometry, type GalaxyRegion } from '../lib/galactic-space.ts';
 import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
 import { stellarSprites } from '../lib/stellar-light.ts';
+import { refractGas } from './galaxy-liquid.ts';
 import { galaxyFragment, galaxyVertex } from './galaxy-shaders.ts';
 
 export type GalaxyView = {
   camera: GalacticCamera; scene: GalaxyGeometry; regions?: GalaxyRegion[];
   width: number; height: number; tier: number; seconds: number; progress: number;
-  nebulae: boolean; light: boolean; exposure: number;
+  nebulae: boolean; light: boolean; exposure: number; liquid?: ImageData;
 };
 
 type Kind = 0 | 1 | 2 | 3 | 4; // Stars, gas/dust, disk grains, disk mist, central shadow.
@@ -88,6 +89,7 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
   const gasLayer = gl.createTexture();
   const emptyLayer = gl.createTexture();
   const gasFramebuffer = gl.createFramebuffer();
+  const liquidField = gl.createTexture();
   const shaders: WebGLShader[] = [];
   const buffers = new Map<Float32Array, WebGLBuffer>();
   function dispose() {
@@ -98,10 +100,11 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
     gl!.deleteProgram(program);
     gl!.deleteTexture(atlas);
     gl!.deleteTexture(gasLayer);
+    gl!.deleteTexture(liquidField);
     gl!.deleteTexture(emptyLayer);
     gl!.deleteFramebuffer(gasFramebuffer);
   }
-  if (!vao || !atlas || !gasLayer || !emptyLayer || !gasFramebuffer) { dispose(); return; }
+  if (!vao || !atlas || !gasLayer || !emptyLayer || !gasFramebuffer || !liquidField) { dispose(); return; }
   for (const [type, source] of [[gl.VERTEX_SHADER, galaxyVertex], [gl.FRAGMENT_SHADER, galaxyFragment]] as const) {
     const shader = gl.createShader(type);
     if (!shader) { dispose(); return; }
@@ -116,7 +119,7 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
   shaders.splice(0).forEach(shader => { gl.detachShader(program, shader); gl.deleteShader(shader); });
   const uniforms = new Map<string, WebGLUniformLocation | null>();
   for (const name of ['Eye','Right','Up','Forward','DiskRight','DiskFront','Size','Principal','Focus','Focal',
-    'Weight','Time','Rush','Kind','Light','RasterScale','Shadow','GasMasks','GasLayer']) uniforms.set(name, gl.getUniformLocation(program, 'u' + name));
+    'Weight','Time','Rush','Kind','Light','RasterScale','Shadow','GasMasks','GasLayer','LiquidField','LiquidActive']) uniforms.set(name, gl.getUniformLocation(program, 'u' + name));
   const u = (name: string) => uniforms.get(name) ?? null;
   let currentScene: GalaxyGeometry | undefined;
   let currentRegions: GalaxyRegion[] | undefined;
@@ -145,6 +148,13 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
   gl.useProgram(program);
   gl.uniform1i(u('GasMasks'), 0);
   gl.uniform1i(u('GasLayer'), 1);
+  gl.uniform1i(u('LiquidField'), 2);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, liquidField);
+  sampleTexture(gl.TEXTURE_2D);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,0,255]));
+  gl.activeTexture(gl.TEXTURE1);
+  let liquidWidth = 1, liquidHeight = 1;
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(0, 0, 0, 0);
@@ -230,7 +240,19 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
     }
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(u('RasterScale'), dx, dy);
-    if (view.nebulae) {
+    gl.uniform1i(u('LiquidActive'), view.liquid ? 1 : 0);
+    if (view.liquid) {
+      const field = view.liquid;
+      gl.activeTexture(gl.TEXTURE2);
+      if (field.width !== liquidWidth || field.height !== liquidHeight) {
+        liquidWidth = field.width;
+        liquidHeight = field.height;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, field);
+      } else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, field);
+      gl.activeTexture(gl.TEXTURE1);
+    }
+    if (view.nebulae || view.liquid) {
+      gl.bindTexture(gl.TEXTURE_2D, view.nebulae ? gasLayer : emptyLayer);
       gl.disable(gl.BLEND);
       gl.uniform1i(u('Kind'), 5);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -277,12 +299,16 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
   const darkSprites = canvasSprites(false), lightSprites = canvasSprites(true);
   let gasSurface: HTMLCanvasElement | undefined;
   let gasContext: CanvasRenderingContext2D | null = null;
+  let liquidSurface: HTMLCanvasElement | undefined;
+  let gasPixels: ImageData | undefined, liquidPixels: ImageData | undefined;
+  let liquidContext: CanvasRenderingContext2D | null = null;
   let cachedGas: string | null = null;
   let cachedScene: GalaxyGeometry | undefined;
   let cachedRegions: GalaxyRegion[] | undefined;
   return {dispose() {
     canvas.width = canvas.height = 1;
     if (gasSurface) gasSurface.width = gasSurface.height = 1;
+    if (liquidSurface) liquidSurface.width = liquidSurface.height = 1;
   }, draw(view) {
     const {camera, width, height, seconds, light, progress} = view;
     const [dx, dy] = sizeCanvas(canvas, view);
@@ -363,14 +389,14 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
         } else target.drawImage(image, px - radius, py - rh, radius * 2, rh * 2);
       }
     };
-    if (view.nebulae) {
+    if (view.nebulae || view.liquid) {
       if (!gasSurface) {
         gasSurface = document.createElement('canvas');
         gasContext = gasSurface.getContext('2d');
       }
       if (gasContext) {
         const [gw, gh] = gasSize(view);
-        const key = gasCacheKey(view, gw, gh);
+        const key = view.nebulae ? gasCacheKey(view, gw, gh) : 'clear/' + gw + '/' + gh;
         if (!key || key !== cachedGas || view.scene !== cachedScene || view.regions !== cachedRegions) {
           if (gasSurface.width !== gw) gasSurface.width = gw;
           if (gasSurface.height !== gh) gasSurface.height = gh;
@@ -379,7 +405,8 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
           sy = gh / height;
           target.setTransform(sx, 0, 0, sy, 0, 0);
           target.clearRect(0, 0, width, height);
-          batches(view, true, drawBatch);
+          if (view.nebulae) batches(view, true, drawBatch);
+          gasPixels = undefined;
           cachedGas = key;
           cachedScene = view.scene;
           cachedRegions = view.regions;
@@ -388,8 +415,24 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
           sy = dy;
         }
         ctx.globalAlpha = 1;
-        ctx.drawImage(gasSurface, 0, 0, width, height);
-      } else batches(view, true, drawBatch);
+        if (view.liquid) {
+          if (!liquidSurface) {
+            liquidSurface = document.createElement('canvas');
+            liquidContext = liquidSurface.getContext('2d');
+          }
+          if (liquidContext && (!liquidPixels || liquidPixels.width !== gw || liquidPixels.height !== gh)) {
+            liquidSurface.width = gw;
+            liquidSurface.height = gh;
+            liquidPixels = liquidContext.createImageData(gw, gh);
+          }
+          if (liquidContext && liquidPixels) {
+            gasPixels ??= gasContext.getImageData(0, 0, gw, gh);
+            refractGas(gasPixels, liquidPixels, view.liquid, width, height);
+            liquidContext.putImageData(liquidPixels, 0, 0);
+          }
+        } else gasPixels = undefined;
+        ctx.drawImage(view.liquid && liquidContext ? liquidSurface! : gasSurface, 0, 0, width, height);
+      } else if (view.nebulae) batches(view, true, drawBatch);
     }
     batches(view, false, drawBatch);
     ctx.globalAlpha = 1;

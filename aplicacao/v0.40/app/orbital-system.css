@@ -489,10 +489,6 @@
   }
 }
 
-:is(.orbital-shared-galaxy, .orbital-workspace-universe)[data-liquid-warp] {
-  filter: url(#orbital-liquid);
-}
-
 @media not all and (prefers-reduced-transparency: reduce) {
   @media (forced-colors: none) {
     .rules-orbital[data-orbital-liquid] .ruleset-compact-context > :is(.ruleset-context-block, .compact-sheet-link) {

@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { liquidReflectionScale, liquidRefractionScale } from './galaxy-liquid';
 
 const scope = '.rules-orbital';
 const cards = '.ruleset-compact-context > :is(.ruleset-context-block, .compact-sheet-link)';
 const waterLifetime = 390;
 const honeyLifetime = 1350;
-const scale = 52;
 type Point = {x: number; y: number};
 type Ripple = Point & {time: number; power: number};
 
@@ -23,23 +23,17 @@ function cardDistance(x: number, y: number, box: DOMRect) {
 }
 
 export function OrbitalLiquid({bookId}: {bookId: string}) {
-  const svg = useRef<SVGSVGElement>(null);
-  const texture = useRef<SVGFEImageElement>(null);
+  const marker = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const reader = svg.current?.closest<HTMLElement>(scope);
+    const reader = marker.current?.closest<HTMLElement>(scope);
     const wrap = reader?.closest('.main-wrap');
     const galaxy = wrap?.querySelector<HTMLElement>('.orbital-shared-galaxy');
-    const fallback = wrap?.querySelector<HTMLElement>('.orbital-workspace-universe');
-    const image = texture.current;
-    if (!reader || !galaxy || !fallback || !image || !CSS.supports('filter', 'url(#orbital-liquid)')) return;
-    const field = document.createElement('canvas');
-    const context = field.getContext('2d');
-    if (!context) return;
+    if (!reader || !galaxy) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active), (prefers-reduced-transparency: reduce)');
     const limit = matchMedia('(pointer: coarse)') ? 34 : 24;
     let frame = 0, lastFrame = 0, lastWave = -Infinity;
-    let layer: HTMLElement | undefined;
+    let active = false;
     let pointer: Point | undefined;
     let honey: {head: Point; wake: Point; target: Point; pull: Point; strength: number; time: number} | undefined;
     let waves: Ripple[] = [];
@@ -54,8 +48,10 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
       lastWave = -Infinity;
       pointer = honey = undefined;
       waves = [];
-      layer?.removeAttribute('data-liquid-warp');
-      image!.removeAttribute('href');
+      if (active) {
+        galaxy!.dispatchEvent(new CustomEvent('galaxyliquidframe', {detail: null}));
+        active = false;
+      }
     }
 
     function invalidate() {
@@ -78,23 +74,14 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
       if (honey && now - honey.time >= honeyLifetime) honey = undefined;
       if (!honey && !waves.length) { stop(); return; }
 
-      const sky = galaxy!.dataset.galaxyRenderer ? galaxy! : fallback!;
-      if (layer !== sky) {
-        layer?.removeAttribute('data-liquid-warp');
-        bounds = undefined;
-        layer = sky;
-      }
+      if (!galaxy!.dataset.galaxyRenderer || galaxy!.dataset.galaxyVisible === 'false') { stop(); return; }
       if (!bounds || !boxes) {
-        bounds = sky.getBoundingClientRect();
+        bounds = galaxy!.getBoundingClientRect();
         boxes = Array.from(reader!.querySelectorAll(cards), el => el.getBoundingClientRect()).filter(box => box.width > 0);
         index = reader!.querySelector('.rule-index')?.getBoundingClientRect();
         if (!bounds.width || !bounds.height) { stop(); return; }
         const step = Math.max(5, bounds.width / 230, bounds.height / 190);
-        field.width = Math.ceil(bounds.width / step);
-        field.height = Math.ceil(bounds.height / step);
-        raster = context!.createImageData(field.width, field.height);
-        image!.setAttribute('width', String(bounds.width));
-        image!.setAttribute('height', String(bounds.height));
+        raster = new ImageData(Math.ceil(bounds.width / step), Math.ceil(bounds.height / step));
       }
 
       // Two damped followers stretch the nebula along the stroke. No oscillation.
@@ -144,15 +131,14 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
           const edge = smooth(Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y) / 27);
           const outsideIndex = index?.width && index.height ? smooth(cardDistance(x, y, index) / 14) : 1;
           const weight = edge * outsideIndex;
-          pixels[i] = 127.5 + dx * weight * 255 / scale;
-          pixels[i + 1] = 127.5 + dy * weight * 255 / scale;
-          pixels[i + 2] = Math.max(0, reflection) * weight * 255;
+          pixels[i] = 128 + dx * weight * 255 / liquidRefractionScale;
+          pixels[i + 1] = 128 + dy * weight * 255 / liquidRefractionScale;
+          pixels[i + 2] = Math.max(0, reflection) * weight * liquidReflectionScale * 255;
           pixels[i + 3] = 255;
         }
       }
-      context!.putImageData(raster!, 0, 0);
-      image!.setAttribute('href', field.toDataURL());
-      layer.setAttribute('data-liquid-warp', '');
+      galaxy!.dispatchEvent(new CustomEvent('galaxyliquidframe', {detail: raster}));
+      active = true;
       frame = requestAnimationFrame(tick);
     }
 
@@ -219,12 +205,5 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
     };
   }, [bookId]);
 
-  return <svg ref={svg} className="ruleset-glass-lens" width="0" height="0" aria-hidden="true" focusable="false">
-    <filter id="orbital-liquid" x="0%" y="0%" width="100%" height="100%" colorInterpolationFilters="sRGB">
-      <feImage ref={texture} preserveAspectRatio="none" result="liquid"/>
-      <feDisplacementMap in="SourceGraphic" in2="liquid" scale={scale} xChannelSelector="R" yChannelSelector="G" result="refraction"/>
-      <feColorMatrix in="liquid" type="matrix" values="0 0 0 0 .83  0 0 0 0 .90  0 0 0 0 1  0 0 .15 0 0" result="reflectance"/>
-      <feComposite in="reflectance" in2="refraction" operator="atop"/>
-    </filter>
-  </svg>;
+  return <span ref={marker} hidden/>;
 }

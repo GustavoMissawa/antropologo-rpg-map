@@ -2,6 +2,8 @@ import { galacticDiskRotation } from '../lib/galactic-flight.ts';
 import { gasVariants } from '../lib/galactic-gas.ts';
 import { galaxyColors, stellarFalloffGLSL, stellarLightGLSL } from '../lib/stellar-light.ts';
 
+import { liquidReflection, liquidRefractionScale } from './galaxy-liquid.ts';
+
 export const galaxyVertex = `#version 300 es
 precision highp float;
 precision highp int;
@@ -81,13 +83,20 @@ uniform float uLight;
 uniform vec4 uShadow;
 uniform vec2 uSize, uRasterScale;
 uniform highp sampler2DArray uGasMasks;
-uniform sampler2D uGasLayer;
+uniform sampler2D uGasLayer, uLiquidField;
+uniform bool uLiquidActive;
 out vec4 fragColor;
 ${stellarFalloffGLSL}
 ${stellarLightGLSL}
 void main() {
   if (uKind==5) {
-    fragColor=texture(uGasLayer,.5+.5*vUv);
+    vec2 uv=.5+.5*vUv;
+    if (uLiquidActive) {
+      vec3 field=texture(uLiquidField,vec2(uv.x,1.-uv.y)).rgb;
+      vec2 shift=(field.rg-128./255.)*vec2(1.,-1.)*${liquidRefractionScale.toFixed(1)}/uSize;
+      vec4 gas=texture(uGasLayer,uv+shift);
+      fragColor=mix(gas,vec4(${liquidReflection.map(value => value.toFixed(2)).join(',')},1.),field.b);
+    } else fragColor=texture(uGasLayer,uv);
     return;
   }
   float r2=dot(vUv,vUv);
