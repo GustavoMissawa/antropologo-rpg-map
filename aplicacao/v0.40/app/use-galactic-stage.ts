@@ -245,6 +245,15 @@ export function useGalacticStage(
     const redraw = () => {
       if (!frame && visible && !document.hidden) frame = requestAnimationFrame(tick);
     };
+    const paintLiquid = (event: Event) => {
+      const current = displayed.current;
+      if (!workspaceBook || !current || current.role !== 'workspace' || current.bookId !== workspaceBook ||
+          !path.current || !visible || document.hidden) return;
+      const liquid = (event as CustomEvent<ImageData | null>).detail ?? undefined;
+      if (!current.view.nebulae) return;
+      renderer.current?.draw({...current.view, liquid});
+      layer!.toggleAttribute('data-liquid-warp', !!liquid);
+    };
     const graphicsChanged = () => { needsRepaint = true; redraw(); };
     const visibilityChanged = () => {
       if (document.hidden) {cancelAnimationFrame(frame); frame = 0;}
@@ -261,6 +270,7 @@ export function useGalacticStage(
     resize?.observe(sky);
     resize?.observe(layer);
     layer.addEventListener('galaxyrendererchange', graphicsChanged);
+    layer.addEventListener('galaxyliquidframe', paintLiquid);
     window.addEventListener('scroll', redraw, {passive:true});
     window.addEventListener('resize', redraw, {passive:true});
     document.addEventListener('visibilitychange', visibilityChanged);
@@ -271,6 +281,8 @@ export function useGalacticStage(
       intersection?.disconnect();
       resize?.disconnect();
       layer.removeEventListener('galaxyrendererchange', graphicsChanged);
+      layer.removeEventListener('galaxyliquidframe', paintLiquid);
+      layer.removeAttribute('data-liquid-warp');
       window.removeEventListener('scroll', redraw);
       window.removeEventListener('resize', redraw);
       document.removeEventListener('visibilitychange', visibilityChanged);
