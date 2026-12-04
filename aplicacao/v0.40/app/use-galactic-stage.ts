@@ -6,6 +6,7 @@ import { galacticGeometry, galacticRegions } from '../lib/galactic-space';
 import { pageOrbitalScene } from '../lib/orbital-disk';
 import type { SpacePoint } from '../lib/orbital-system';
 import { createGalaxyRenderer, type GalaxyView } from './galaxy-renderer';
+import type { GalaxyLiquidFrame } from './galaxy-liquid';
 import { workspaceGalaxyCamera, workspaceGalaxyLanding } from './orbital-workspace-galaxy';
 
 type DisplayedGalaxy = {view: GalaxyView; role: 'home' | 'flight' | 'workspace'; bookId?: string};
@@ -21,6 +22,7 @@ export function useGalacticStage(
   preferences.current = {light, nebulae};
 
   const displayed = useRef<DisplayedGalaxy | undefined>(undefined);
+  const liquid = useRef<GalaxyLiquidFrame | undefined>(undefined);
   const syncMarkers = useCallback(() => {
     const surface = surfaces.current;
     const workspace = surface?.parentElement?.querySelector<HTMLElement>('.orbital-workspace-universe');
@@ -52,9 +54,12 @@ export function useGalacticStage(
     const view: GalaxyView = {camera, width, height, tier, seconds: clock.seconds, progress,
       scene: galacticGeometry(disk.seed), regions: bookId === undefined ? undefined : galacticRegions(disk.seed, bookId),
       ...preferences.current, exposure};
-    renderer.current.draw(view);
+    const field = role === 'workspace' && view.nebulae && liquid.current?.bookId === bookId
+      ? liquid.current?.field : undefined;
+    renderer.current.draw(field ? {...view, liquid: field} : view);
+    if (role === 'workspace') surfaces.current?.toggleAttribute('data-liquid-warp', !!field);
     if (path.current) displayed.current = {view, role, bookId};
-  }, []);
+  }, [surfaces]);
 
   const draw = useCallback((bounds: GalaxyBounds, height: number, width: number, anchor: WorldPoint,
       landing: SpacePoint, progress: number, bookId?: string, degraded = false, target: GalacticFlightTarget = 'system',
@@ -191,6 +196,10 @@ export function useGalacticStage(
     const layer = surfaces.current;
     const wrap = layer?.parentElement;
     const sky = wrap?.querySelector<HTMLElement>('.orbital-workspace-universe');
+    if (!shown || homeShown || flying || !nebulae || liquid.current?.bookId !== workspaceBook) {
+      liquid.current = undefined;
+      layer?.removeAttribute('data-liquid-warp');
+    }
     if (!shown || homeShown || flying || !layer || !wrap || !sky) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const entry = workspaceBook === undefined && displayed.current?.role === 'home' && !reduced.matches
@@ -246,13 +255,17 @@ export function useGalacticStage(
       if (!frame && visible && !document.hidden) frame = requestAnimationFrame(tick);
     };
     const paintLiquid = (event: Event) => {
+      const detail = (event as CustomEvent<GalaxyLiquidFrame>).detail;
+      if (!nebulae || !workspaceBook || detail.bookId !== workspaceBook) return;
+      liquid.current = detail.field ? detail : undefined;
+      layer!.toggleAttribute('data-liquid-warp', !!detail.field);
       const current = displayed.current;
-      if (!workspaceBook || !current || current.role !== 'workspace' || current.bookId !== workspaceBook ||
-          !path.current || !visible || document.hidden) return;
-      const liquid = (event as CustomEvent<ImageData | null>).detail ?? undefined;
-      if (!current.view.nebulae) return;
-      renderer.current?.draw({...current.view, liquid});
-      layer!.toggleAttribute('data-liquid-warp', !!liquid);
+      if (!current || current.role !== 'workspace' || current.bookId !== workspaceBook ||
+          !path.current || !visible || document.hidden) {
+        needsRepaint = true;
+        return;
+      }
+      renderer.current?.draw({...current.view, liquid: detail.field ?? undefined});
     };
     const graphicsChanged = () => { needsRepaint = true; redraw(); };
     const visibilityChanged = () => {
@@ -282,7 +295,6 @@ export function useGalacticStage(
       resize?.disconnect();
       layer.removeEventListener('galaxyrendererchange', graphicsChanged);
       layer.removeEventListener('galaxyliquidframe', paintLiquid);
-      layer.removeAttribute('data-liquid-warp');
       window.removeEventListener('scroll', redraw);
       window.removeEventListener('resize', redraw);
       document.removeEventListener('visibilitychange', visibilityChanged);

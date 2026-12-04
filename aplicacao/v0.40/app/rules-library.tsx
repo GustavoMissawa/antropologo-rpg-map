@@ -47,12 +47,12 @@ function RulesetGlassLens() {
   );
 }
 
-type Props={orbital?:boolean;systemApproach:RefObject<SystemApproach|null>;approaching:boolean;createRequested?:boolean;onCreateRequestHandled?:()=>void;books:Rulebook[];onChange:(update:(books:Rulebook[])=>Rulebook[])=>void;activeId:string|null;onActiveChange:(id:string|null)=>void;topicId?:string;anchorId?:string;view?:'orbit';onTopicChange:(topicId?:string,anchorId?:string,replace?:boolean,view?:'orbit')=>boolean;notify:(message:string)=>void;characters:Sheet[];onEditTemplate:(book:Rulebook,createNew?:boolean)=>void;onLinkTemplate:(book:Rulebook,sheet:Sheet|undefined)=>void;onCreateCharacter:(book:Rulebook)=>void;onImportCharacter:(result:ImportedContent)=>void;unsavedTemplateBookId?:string;onEditorDirtyChange?:(dirty:boolean)=>void};
+type Props={orbital?:boolean;nebulae?:boolean;systemApproach:RefObject<SystemApproach|null>;approaching:boolean;createRequested?:boolean;onCreateRequestHandled?:()=>void;books:Rulebook[];onChange:(update:(books:Rulebook[])=>Rulebook[])=>void;activeId:string|null;onActiveChange:(id:string|null)=>void;topicId?:string;anchorId?:string;view?:'orbit';onTopicChange:(topicId?:string,anchorId?:string,replace?:boolean,view?:'orbit')=>boolean;notify:(message:string)=>void;characters:Sheet[];onEditTemplate:(book:Rulebook,createNew?:boolean)=>void;onLinkTemplate:(book:Rulebook,sheet:Sheet|undefined)=>void;onCreateCharacter:(book:Rulebook)=>void;onImportCharacter:(result:ImportedContent)=>void;unsavedTemplateBookId?:string;onEditorDirtyChange?:(dirty:boolean)=>void};
 const statuses={draft:'Rascunho',test:'Em teste',canon:'Canônico'};
 function RulesetVisual({book}:{book:Rulebook}){const [broken,setBroken]=useState(false);return <span className="ruleset-cover-title ruleset-visual">{book.id===AB10_RULEBOOK_ID?<AB10Logo/>:book.logo&&!broken?<img src={book.logo} alt={'Logo de '+book.name} onError={()=>setBroken(true)}/>:<span className="ruleset-name-fallback">{book.name}</span>}</span>;}
 function Tool({label,children,...props}:{label:string;children:ReactNode;disabled?:boolean;onClick:()=>void}){return <button type="button" className="icon-button" title={label} aria-label={label} {...props}>{children}</button>;}
 
-export function RulesLibrary({orbital=false,systemApproach,approaching,createRequested,onCreateRequestHandled,books,onChange,activeId,onActiveChange,topicId,anchorId,view,onTopicChange,notify,characters,onEditTemplate,onLinkTemplate,onCreateCharacter,onImportCharacter,unsavedTemplateBookId,onEditorDirtyChange}:Props){
+export function RulesLibrary({orbital=false,nebulae=true,systemApproach,approaching,createRequested,onCreateRequestHandled,books,onChange,activeId,onActiveChange,topicId,anchorId,view,onTopicChange,notify,characters,onEditTemplate,onLinkTemplate,onCreateCharacter,onImportCharacter,unsavedTemplateBookId,onEditorDirtyChange}:Props){
  const fileInput=useRef<HTMLInputElement>(null),article=useRef<HTMLElement>(null),sceneHeading=useRef<HTMLHeadingElement>(null),indexTrigger=useRef<HTMLButtonElement>(null),importRequest=useRef(0);
  useEffect(()=>()=>{importRequest.current++;},[]);
  const [mobile,setMobile]=useState(false),[indexOpen,setIndexOpen]=useState(false);
@@ -153,7 +153,7 @@ export function RulesLibrary({orbital=false,systemApproach,approaching,createReq
  const visibleBooks=books.filter(item=>(item.name+' '+item.description).toLocaleLowerCase('pt-BR').includes(libraryQuery.trim().toLocaleLowerCase('pt-BR')));
  const readerActions=book&&<><button type="button" className="button secondary ruleset-save" onClick={()=>download(book)}><Download size={17}/> Salvar regras</button>{!fixed&&<button type="button" className="button primary ruleset-add" disabled={!canAdd} onClick={()=>startChapter()}><Plus size={17}/> Novo capítulo</button>}</>;
  return <section className={"rules-library"+(book?" rules-reader"+(orbital?" rules-orbital":""):"")} aria-label="Biblioteca de conjuntos de regras" data-orbital-liquid={liquid ? true : undefined} data-approaching={approaching||undefined} inert={approaching} onDragOver={contentDragOver} onDrop={e=>contentDrop(e,file=>{void importFile(file);},notify)}>
-  {liquid&&<OrbitalLiquid bookId={book.id}/>}
+  {liquid&&nebulae&&<OrbitalLiquid bookId={book.id}/>}
   {receipt&&<ContentImportReceipt message={receipt} onClose={()=>setReceipt('')}/>}
   {exporting&&<ContentExportDialog content={exporting} onClose={()=>setExporting(null)} notify={notify}/>}
   <input ref={fileInput} type="file" accept={RULEBOOK_FILE_ACCEPT} aria-label="Arquivo de conjunto de regras" hidden onChange={e=>importFile(e.target.files?.[0])}/>
