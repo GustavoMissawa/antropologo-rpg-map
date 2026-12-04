@@ -2,7 +2,7 @@ import { cameraEye, diskFront, diskRight, galacticDiskAngle, projectWorld, ramp,
 import { galaxyColors, galaxyTiers, particleStride, type GalaxyGeometry, type GalaxyRegion } from '../lib/galactic-space.ts';
 import { galacticGasMasks, gasTileSize, gasVariants } from '../lib/galactic-gas.ts';
 import { stellarSprites } from '../lib/stellar-light.ts';
-import { refractGas } from './galaxy-liquid.ts';
+import { nebulaDensity, refractGas, type NebulaDensity } from './galaxy-liquid.ts';
 import { galaxyFragment, galaxyVertex } from './galaxy-shaders.ts';
 
 export type GalaxyView = {
@@ -12,7 +12,7 @@ export type GalaxyView = {
 };
 
 type Kind = 0 | 1 | 2 | 3 | 4; // Stars, gas/dust, disk grains, disk mist, central shadow.
-type Painter = {draw(view: GalaxyView): void; dispose(): void};
+type Painter = {draw(view: GalaxyView): void; readGas(): NebulaDensity | undefined; dispose(): void};
 type Batch = (points: Float32Array, count: number, kind: Kind, weight: number, local?: boolean) => void;
 const coreRadius = .35;
 const extinction = new Float32Array([0, 0, 0, coreRadius, 6, 1, 0, 1]);
@@ -159,7 +159,17 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(0, 0, 0, 0);
 
-  return {dispose, draw(view) {
+  let density: NebulaDensity | undefined;
+  return {dispose, readGas() {
+    if (!density && gasWidth > 1 && gasHeight > 1) {
+      const pixels = new Uint8Array(gasWidth * gasHeight * 4);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, gasFramebuffer);
+      gl.readPixels(0, 0, gasWidth, gasHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      density = nebulaDensity(pixels, gasWidth, gasHeight, true);
+    }
+    return density;
+  }, draw(view) {
     const {camera, width, height, seconds, light, progress, scene, regions} = view;
     if (scene !== currentScene || regions !== currentRegions) {
       const keep = new Set([extinction, ...Object.values(scene), ...(regions ?? []).flatMap(r => [r.stars, r.gas])]);
@@ -236,6 +246,7 @@ function createGL(canvas: HTMLCanvasElement): Painter | undefined {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, gasLayer);
         gasKey = key;
+        density = undefined;
       }
     }
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -300,6 +311,7 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
   let gasContext: CanvasRenderingContext2D | null = null;
   let liquidSurface: HTMLCanvasElement | undefined;
   let gasPixels: ImageData | undefined, liquidPixels: ImageData | undefined;
+  let density: NebulaDensity | undefined;
   let liquidContext: CanvasRenderingContext2D | null = null;
   let cachedGas: string | null = null;
   let cachedScene: GalaxyGeometry | undefined;
@@ -308,6 +320,13 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
     canvas.width = canvas.height = 1;
     if (gasSurface) gasSurface.width = gasSurface.height = 1;
     if (liquidSurface) liquidSurface.width = liquidSurface.height = 1;
+  }, readGas() {
+    if (!density && gasSurface && gasContext) {
+      const {width, height} = gasSurface;
+      gasPixels ??= gasContext.getImageData(0, 0, width, height);
+      density = nebulaDensity(gasPixels.data, width, height);
+    }
+    return density;
   }, draw(view) {
     const {camera, width, height, seconds, light, progress} = view;
     const [dx, dy] = sizeCanvas(canvas, view);
@@ -406,6 +425,7 @@ function createCanvas(canvas: HTMLCanvasElement): Painter | undefined {
           target.clearRect(0, 0, width, height);
           batches(view, true, drawBatch);
           gasPixels = undefined;
+          density = undefined;
           cachedGas = key;
           cachedScene = view.scene;
           cachedRegions = view.regions;
@@ -475,6 +495,9 @@ export function createGalaxyRenderer(webgl: HTMLCanvasElement, canvas: HTMLCanva
         try { fallback?.draw(view); }
         catch { onChange(null); }
       }
+    },
+    readGas() {
+      return (gl ?? fallback)?.readGas();
     },
     dispose() {
       webgl.removeEventListener('webglcontextlost', lost);

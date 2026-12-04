@@ -6,7 +6,7 @@ import { galacticGeometry, galacticRegions } from '../lib/galactic-space';
 import { pageOrbitalScene } from '../lib/orbital-disk';
 import type { SpacePoint } from '../lib/orbital-system';
 import { createGalaxyRenderer, type GalaxyView } from './galaxy-renderer';
-import type { GalaxyLiquidFrame } from './galaxy-liquid';
+import type { GalaxyLiquidFrame, NebulaDensity } from './galaxy-liquid';
 import { workspaceGalaxyCamera, workspaceGalaxyLanding } from './orbital-workspace-galaxy';
 
 type DisplayedGalaxy = {view: GalaxyView; role: 'home' | 'flight' | 'workspace'; bookId?: string};
@@ -267,6 +267,12 @@ export function useGalacticStage(
       }
       renderer.current?.draw({...current.view, liquid: detail.field ?? undefined});
     };
+    const readLiquidSource = (event: Event) => {
+      const request = (event as CustomEvent<{bookId: string; source?: NebulaDensity}>).detail;
+      if (!nebulae || !workspaceBook || request.bookId !== workspaceBook || !visible ||
+          !path.current || displayed.current?.bookId !== workspaceBook) return;
+      request.source = renderer.current?.readGas();
+    };
     const graphicsChanged = () => { needsRepaint = true; redraw(); };
     const visibilityChanged = () => {
       if (document.hidden) {cancelAnimationFrame(frame); frame = 0;}
@@ -284,6 +290,7 @@ export function useGalacticStage(
     resize?.observe(layer);
     layer.addEventListener('galaxyrendererchange', graphicsChanged);
     layer.addEventListener('galaxyliquidframe', paintLiquid);
+    layer.addEventListener('galaxyliquidsource', readLiquidSource);
     window.addEventListener('scroll', redraw, {passive:true});
     window.addEventListener('resize', redraw, {passive:true});
     document.addEventListener('visibilitychange', visibilityChanged);
@@ -295,6 +302,7 @@ export function useGalacticStage(
       resize?.disconnect();
       layer.removeEventListener('galaxyrendererchange', graphicsChanged);
       layer.removeEventListener('galaxyliquidframe', paintLiquid);
+      layer.removeEventListener('galaxyliquidsource', readLiquidSource);
       window.removeEventListener('scroll', redraw);
       window.removeEventListener('resize', redraw);
       document.removeEventListener('visibilitychange', visibilityChanged);

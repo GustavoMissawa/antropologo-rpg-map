@@ -1,5 +1,5 @@
-# Acabamento viscoso no Mapa Planetário
+# Sopro na nebulosa do Mapa Planetário
 
-Cada gesto transporta a nebulosa na direção do cursor. Depois de uma inércia curta e amortecida, o campo guarda a nova distribuição. O próximo gesto parte desse estado. O mapa e os dois blocos superiores compartilham o mesmo campo, que é descartado ao sair da vista orbital ou ao desligar as nebulosas.
+O gesto empurra o gás à frente e abre uma clareira larga atrás. A intensidade é fixa e depende do contato com a densidade do gás existente. Um único campo produz tanto o transporte longitudinal quanto a abertura transversal. A densidade local acompanha a expansão e a compressão desse mesmo gás.
 
-O campo compõe cada deslocamento sobre a transformação anterior em uma malha de até 168 × 128 células. A amostragem usa o buffer de gás original, sem acumular perdas de nitidez. O movimento afeta apenas o gás no shader WebGL2 e no Canvas 2D. Fora do gesto e de sua inércia, não há cálculo contínuo. O toque usa eventos passivos e o efeito respeita movimento reduzido, alto contraste e transparência reduzida.
+O campo é composto sobre a deformação anterior em uma malha de até 168 × 128 células. WebGL2 e Canvas 2D amostram o buffer original de nebulosas. O retorno move as coordenadas de volta com taxa de 0,1375/s, um quarto dos 0,55/s da prévia rápida, e continua durante outros gestos. O campo deixa de renderizar quando chega à posição neutra. Desligar as nebulosas, sair da vista orbital ou ativar movimento reduzido encerra o efeito. Os eventos de toque continuam passivos.

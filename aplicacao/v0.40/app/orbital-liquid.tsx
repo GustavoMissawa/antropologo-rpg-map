@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { createNebulaFlow, type GalaxyLiquidFrame } from './galaxy-liquid';
+import { createNebulaFlow, type GalaxyLiquidFrame, type NebulaDensity } from './galaxy-liquid';
 
 type Point = {x: number; y: number};
 const excluded = '.rule-index,.rules-index-drawer,dialog,[role="dialog"],.system-sheet-options';
@@ -20,7 +20,9 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
     if (!reader || !galaxy) return;
     const motion = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active), (prefers-reduced-transparency: reduce)');
     const limit = matchMedia('(pointer: coarse)') ? 34 : 24;
-    let frame = 0, lastFrame = 0;
+    let frame = 0, timer = 0, lastFrame = 0;
+    let recovering = false;
+    let source: NebulaDensity | undefined;
     let field: ReturnType<typeof createNebulaFlow> | undefined;
     let gridWidth = 0, gridHeight = 0;
     let bounds: DOMRect | undefined;
@@ -36,60 +38,92 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
 
     function suspend() {
       cancelAnimationFrame(frame);
-      frame = lastFrame = 0;
+      clearTimeout(timer);
+      frame = timer = lastFrame = 0;
       pointer = pending = wake = undefined;
       carry = {x: 0, y: 0};
     }
 
     function reset() {
       suspend();
-      if (field) send(null);
+      if (recovering) send(null);
       field = undefined;
+      source = undefined;
+      recovering = false;
     }
 
     function invalidate() {
       bounds = undefined;
+      source = undefined;
       pointer = undefined;
       pending = undefined;
     }
 
+    function schedule(delay = 0) {
+      if (frame) return;
+      clearTimeout(timer);
+      timer = 0;
+      if (delay) timer = window.setTimeout(() => {
+        timer = 0;
+        frame = requestAnimationFrame(tick);
+      }, delay);
+      else frame = requestAnimationFrame(tick);
+    }
+
+    function readSource() {
+      const request = {bookId, source: undefined as NebulaDensity | undefined};
+      galaxy!.dispatchEvent(new CustomEvent('galaxyliquidsource', {detail: request}));
+      return request.source;
+    }
+
     function tick(now: number) {
       frame = 0;
-      if (motion.matches || document.hidden || galaxy!.dataset.galaxyVisible === 'false') { suspend(); return; }
-      if (lastFrame && now - lastFrame < limit) { frame = requestAnimationFrame(tick); return; }
-      const elapsed = lastFrame ? Math.min(now - lastFrame, 70) : 16;
+      if (motion.matches || document.hidden) { suspend(); return; }
+      if (lastFrame && now - lastFrame < limit) { schedule(); return; }
+      const elapsed = lastFrame ? now - lastFrame : 16;
       lastFrame = now;
       const segment = pending;
       pending = undefined;
-      if (segment) {
+      // Each cell returns on its own clock, including while other parts are being pushed.
+      const wasRecovering = recovering;
+      recovering = recovering && field!.recover(elapsed);
+      let engaged = false;
+      if (segment && source) {
         const dx = segment.end.x - segment.start.x, dy = segment.end.y - segment.start.y;
         const distance = Math.hypot(dx, dy);
         const scale = Math.min(1, 62 / Math.max(1, distance));
-        const subdivisions = Math.min(3, Math.max(1, Math.ceil(distance / 38)));
+        const subdivisions = Math.min(5, Math.max(1, Math.ceil(distance / 19)));
         for (let part = 0; part < subdivisions; part++) {
           const t = (part + .5) / subdivisions;
-          field!.push(segment.start.x + dx * t, segment.start.y + dy * t,
-            dx * scale * .66 / subdivisions, dy * scale * .66 / subdivisions, attenuation);
+          engaged = field!.push(segment.start.x + dx * t, segment.start.y + dy * t,
+            dx * scale * .72 / subdivisions, dy * scale * .72 / subdivisions, source, attenuation) || engaged;
         }
-        // Carry is the remaining travel, not a spring towards the start shape.
-        carry.x = carry.x * .48 + dx * scale * .24;
-        carry.y = carry.y * .48 + dy * scale * .24;
-        wake = {...segment.end};
-      } else if (wake) {
-        const decay = Math.exp(-elapsed / 76);
+        if (engaged) {
+          carry.x = carry.x * .53 + dx * scale * .29;
+          carry.y = carry.y * .53 + dy * scale * .29;
+          wake = {...segment.end};
+          recovering = true;
+        }
+      }
+      if (wake && source && !engaged) {
+        const decay = Math.exp(-elapsed / 142);
         const dx = carry.x * (1 - decay), dy = carry.y * (1 - decay);
-        field!.push(wake.x + dx * .5, wake.y + dy * .5, dx, dy, attenuation);
+        recovering = field!.push(wake.x + dx * .5, wake.y + dy * .5, dx, dy, source, attenuation) || recovering;
         wake.x += dx;
         wake.y += dy;
         carry.x *= decay;
         carry.y *= decay;
       }
-      if (segment || wake) send(field!.image);
-      if (Math.hypot(carry.x, carry.y) > .27) frame = requestAnimationFrame(tick);
-      else {
-        lastFrame = 0;
+      if (Math.hypot(carry.x, carry.y) <= .33 || !source) {
         wake = undefined;
         carry = {x: 0, y: 0};
+      }
+      if (recovering) {
+        if (galaxy!.dataset.galaxyVisible !== 'false' && field!.render()) send(field!.image);
+        schedule(wake || segment ? 0 : 55);
+      } else {
+        if (wasRecovering) send(null);
+        lastFrame = 0;
       }
     }
 
@@ -123,9 +157,12 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
         y: (event.clientY - bounds.top) * gridHeight / bounds.height,
       };
       if (pointer && Math.hypot(next.x - pointer.x, next.y - pointer.y) >= .7) {
-        field ??= createNebulaFlow(gridWidth, gridHeight);
-        pending = {start: pending?.start ?? pointer, end: next};
-        if (!frame) frame = requestAnimationFrame(tick);
+        source ??= readSource();
+        if (source) {
+          field ??= createNebulaFlow(gridWidth, gridHeight);
+          pending = {start: pending?.start ?? pointer, end: next};
+          schedule();
+        }
       }
       pointer = next;
     }
@@ -140,7 +177,11 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
     reader.addEventListener('pointerup', release);
     window.addEventListener('scroll', invalidate, {passive: true});
     window.addEventListener('resize', invalidate, {passive: true});
-    document.addEventListener('visibilitychange', suspend);
+    const onVisibility = () => {
+      if (document.hidden) suspend();
+      else if (recovering) schedule();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     motion.addEventListener('change', reset);
     return () => {
       reset();
@@ -152,7 +193,7 @@ export function OrbitalLiquid({bookId}: {bookId: string}) {
       reader.removeEventListener('pointerup', release);
       window.removeEventListener('scroll', invalidate);
       window.removeEventListener('resize', invalidate);
-      document.removeEventListener('visibilitychange', suspend);
+      document.removeEventListener('visibilitychange', onVisibility);
       motion.removeEventListener('change', reset);
     };
   }, [bookId]);
