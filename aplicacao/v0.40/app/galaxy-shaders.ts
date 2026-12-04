@@ -92,9 +92,11 @@ void main() {
   if (uKind==5) {
     vec2 uv=.5+.5*vUv;
     if (uLiquidActive) {
-      vec2 field=texture(uLiquidField,vec2(uv.x,1.-uv.y)).rg;
-      vec2 shift=(field-128./255.)*vec2(1.,-1.)*${liquidRefractionScale.toFixed(1)}/uSize;
-      fragColor=texture(uGasLayer,uv+shift);
+      vec3 field=texture(uLiquidField,vec2(uv.x,1.-uv.y)).rgb;
+      vec2 shift=(field.rg-128./255.)*vec2(1.,-1.)*${liquidRefractionScale.toFixed(1)}/uSize;
+      vec4 gas=texture(uGasLayer,uv+shift);
+      float density=min(field.b*255./128.,1./max(gas.a,.0001));
+      fragColor=gas*density;
     } else fragColor=texture(uGasLayer,uv);
     return;
   }
