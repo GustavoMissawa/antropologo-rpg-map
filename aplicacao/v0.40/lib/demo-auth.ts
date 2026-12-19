@@ -1,4 +1,3 @@
-export const DEMO_LIFETIME_MS=2*60*60*1000;
 export type DemoUser={handle:string;expiresAt:number};
 export function parseCredentials(value:unknown){
  if(!value||typeof value!=='object')throw new Error('Informe seu @ e sua senha.');

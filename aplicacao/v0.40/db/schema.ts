@@ -1,4 +1,4 @@
-import { sqliteTable,text,index,integer } from 'drizzle-orm/sqlite-core';
+import { sqliteTable,text,index,integer,primaryKey } from 'drizzle-orm/sqlite-core';
 import type { Session } from '../lib/schedule';
 import { FIRST_STEPS_STATES } from '../lib/orbital-first-steps';
 export const playerProfiles=sqliteTable('player_profiles',{
@@ -26,4 +26,25 @@ export const demoCalendarEvents=sqliteTable('demo_calendar_events',{
 },table=>[index('demo_calendar_user_date_idx').on(table.userId,table.date)]);
 export const demoAuthLimits=sqliteTable('demo_auth_limits',{
  key:text('key').primaryKey(),attempts:integer('attempts').notNull(),expiresAt:integer('expires_at').notNull(),
+});
+
+export const demoGroups = sqliteTable('demo_groups',{
+ id:text('id').primaryKey(),
+ ownerId:text('owner_id').notNull().references(()=>demoAccounts.calendarKey,{onDelete:'cascade'}),
+ name:text('name').notNull(),
+ inviteHash:text('invite_hash').unique(),
+},table=>[index('demo_groups_owner_idx').on(table.ownerId)]);
+export const demoGroupMembers = sqliteTable('demo_group_members',{
+ groupId:text('group_id').notNull().references(()=>demoGroups.id,{onDelete:'cascade'}),
+ userId:text('user_id').notNull().references(()=>demoAccounts.calendarKey,{onDelete:'cascade'}),
+},table=>[primaryKey({columns:[table.groupId,table.userId]}),index('demo_group_members_user_idx').on(table.userId)]);
+export const demoAvailability = sqliteTable('demo_availability',{
+ userId:text('user_id').notNull().references(()=>demoAccounts.calendarKey,{onDelete:'cascade'}),
+ date:text('date').notNull(),
+ slot:integer('slot').notNull(),
+ state:text('state',{enum:['free','busy','preferred']}).notNull(),
+},table=>[primaryKey({columns:[table.userId,table.date,table.slot]})]);
+
+export const demoResetCutover = sqliteTable('demo_reset_cutover',{
+ id:integer('id').primaryKey(),
 });

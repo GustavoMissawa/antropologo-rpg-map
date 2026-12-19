@@ -25,7 +25,7 @@ export function parseSession(value:unknown):SessionInput {
  if(typeof s.location!=='string'||s.location.length>300||typeof s.description!=='string'||s.description.length>3000)throw new Error('Use até 300 caracteres para o local e 3.000 para as anotações.');
  return {title:s.title.trim(),kind:s.kind,date:s.date,startTime:s.startTime,duration:s.duration,frequency:s.kind==='recurring'?s.frequency as SessionInput['frequency']:null,until:s.kind==='recurring'&&s.until?s.until as string:null,location:s.location.trim(),description:s.description.trim(),timezone:RPG_TIMEZONE};
 }
-export function occursOn(session:SessionInput,date:string):boolean {
+export function occursOn(session:Pick<SessionInput,'date'|'kind'|'frequency'|'until'>,date:string):boolean {
  if(date<session.date||(session.until&&date>session.until))return false;
  if(session.kind==='one-shot')return date===session.date;
  const start=civilDate(session.date),day=civilDate(date);
