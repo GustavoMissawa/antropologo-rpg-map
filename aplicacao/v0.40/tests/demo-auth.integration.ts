@@ -1,8 +1,11 @@
+import {nextDemoReset} from '../lib/demo-expiry';
+import {cleanupDemo} from '../lib/player-server';
+import {GET as groups,POST as groupAction} from '../app/api/agenda/groups/route';
 // Shared route assertions. The Node test uses an isolated SQLite adapter;
 // running these in a local Worker remains a separate runtime validation.
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db';
-import { demoAccounts,demoAuthSessions,demoCalendarEvents,demoFirstSteps } from '../db/schema';
+import { demoAccounts,demoAuthSessions,demoCalendarEvents,demoFirstSteps,demoGroupMembers,demoGroups,demoAvailability } from '../db/schema';
 import { POST as register } from '../app/api/auth/register/route';
 import { POST as login } from '../app/api/auth/login/route';
 import { POST as logout } from '../app/api/auth/logout/route';
@@ -27,13 +30,29 @@ export async function runAuthChecks(){
   check((await library().json() as any[]).length===0,'Biblioteca pública não expõe arquivos da publicação privada');
   check(changeRules().status===410&&uploadPdf().status===410&&deletePdf().status===410,'Visitantes não persistem alterações de regras e PDFs');
   check(privatePdf().status===404&&oldProfile().status===410,'Endpoints antigos não expõem PDFs e perfis privados');
+  const cutover=Date.now(), live=credentials('live'), expired=credentials('expired');
+  handles.push(live.handle,expired.handle);
+  await db.insert(demoAccounts).values([live,expired].map((item,i)=>({
+   handle:item.handle,calendarKey:crypto.randomUUID(),passwordHash:randomHex(),passwordSalt:randomHex(16),
+   createdAt:cutover-1_000,expiresAt:cutover+(i===0?60_000:-1),
+  })));
+  const liveToken=randomHex(),expiredToken=randomHex();
+  await db.insert(demoAuthSessions).values([
+   {handle:live.handle,tokenHash:liveToken,expiresAt:cutover+60_000},
+   {handle:expired.handle,tokenHash:expiredToken,expiresAt:cutover-1},
+  ]);
+  await Promise.all([cleanupDemo(cutover),cleanupDemo(cutover)]);
+  const migrated=await db.select().from(demoAccounts).where(eq(demoAccounts.handle,live.handle)).get();
+  const migratedToken=await db.select().from(demoAuthSessions).where(eq(demoAuthSessions.tokenHash,liveToken)).get();
+  check(migrated?.expiresAt===nextDemoReset(cutover)&&migratedToken?.expiresAt===nextDemoReset(cutover),'A migração concorrente estende a conta e a sessão ainda válidas');
+  check(!(await db.select().from(demoAccounts).where(eq(demoAccounts.handle,expired.handle)).get()),'A migração não restaura contas expiradas');
   check((await list(request('/api/sessions'))).status===401,'Agenda exige login próprio, mesmo sem autenticação Sites');
   const spoofed=request('/api/sessions');spoofed.headers.set('oai-authenticated-user-id','local-preview');check((await list(spoofed)).status===401,'Cabeçalho externo não substitui a sessão da conta');
   check((await register(request('/api/auth/register','POST',{handle:'ab',password:'short'}))).status===400,'Valida @ e tamanho da senha');
   const a=credentials('a');handles.push(a.handle);const res=await register(request('/api/auth/register','POST',a));const created=await res.json() as any;const cookieA=res.headers.get('set-cookie')?.split(';')[0]||'';
   check(res.status===201&&created.user.handle===a.handle,'Cria conta com @ único e senha escolhida');
   check(/HttpOnly/.test(res.headers.get('set-cookie')||'')&&/SameSite=Lax/.test(res.headers.get('set-cookie')||''),'Cookie protege o token da sessão');
-  check(created.user.expiresAt>Date.now()+7100000&&created.user.expiresAt<=Date.now()+7200000,'Conta expira 2 horas depois da criação');
+  check(created.user.expiresAt===nextDemoReset(),'Conta expira à meia-noite de São Paulo');
   const stored=await db.select().from(demoAccounts).where(eq(demoAccounts.handle,a.handle)).get();check(stored&&stored.passwordHash!==a.password&&stored.passwordHash.length===64&&stored.passwordSalt.length===32,'Senha usa hash com salt e nunca texto puro');
   check((await register(request('/api/auth/register','POST',{...a,handle:'@'+a.handle.toUpperCase()}))).status===409,'Mesmo @ com outra capitalização é recusado');
   check((await login(request('/api/auth/login','POST',{...a,password:'senha_errada'}))).status===401,'Senha incorreta não autentica');
@@ -71,14 +90,69 @@ export async function runAuthChecks(){
   check((await remove(request('/api/sessions/'+event.id,'DELETE',undefined,cookieB),params)).status===404,'Outra conta não exclui evento alheio');
   check((await edit(request('/api/sessions/'+event.id,'PUT',{...one,title:'Revisada'},cookieA),params)).status===200,'Titular pode editar seu evento');
   check((await create(request('/api/sessions','POST',one,cookieA,'https://outside.local'))).status===403,'Recusa alteração originada de outro site');
-  check((await logout(request('/api/auth/logout','POST',undefined,cookieA))).status===200,'Botão Sair encerra a conta temporária');
-  check((await auth(request('/api/auth/session','GET',undefined,cookieA2))).status===200&&(await (await auth(request('/api/auth/session','GET',undefined,cookieA2))).json() as any).user===null,'Sair invalida também outras sessões da mesma conta');
-  check(!(await db.select().from(demoAccounts).where(eq(demoAccounts.handle,a.handle)).get())&&!(await db.select().from(demoCalendarEvents).where(eq(demoCalendarEvents.userId,stored!.calendarKey)).get())&&!(await db.select().from(demoAuthSessions).where(eq(demoAuthSessions.handle,a.handle)).get()),'Sair apaga conta, calendário e tokens em cascata');
-  check(!(await db.select().from(demoFirstSteps).where(eq(demoFirstSteps.userId,stored!.calendarKey)).get()),'Sair remove também o progresso da conta apagada');
-  const reuse=await register(request('/api/auth/register','POST',a));const reusedCookie=reuse.headers.get('set-cookie')?.split(';')[0]||'';check(reuse.status===201&&(await (await list(request('/api/sessions','GET',undefined,reusedCookie))).json() as any[]).length===0,'@ liberado pode ser reutilizado sem herdar calendário anterior');
-  check((await enrollment(reusedCookie)).disk==='pending','Uma nova conta com o mesmo @ começa com progresso próprio');
-  await create(request('/api/sessions','POST',one,cookieB));const oldB=await db.select().from(demoAccounts).where(eq(demoAccounts.handle,b.handle)).get();await db.update(demoAccounts).set({expiresAt:Date.now()-1}).where(eq(demoAccounts.handle,b.handle));
-  check((await list(request('/api/sessions','GET',undefined,cookieB))).status===401&&!(await db.select().from(demoCalendarEvents).where(eq(demoCalendarEvents.userId,oldB!.calendarKey)).get()),'Expiração bloqueia acesso e limpa dados temporários');
+  const endpoint='/api/agenda/groups';
+  const group=(cookie:string,body:unknown, origin='https://qa.local')=>groupAction(request(endpoint,'POST',body,cookie,origin));
+  const collective=(cookie:string,id:string,start='2026-11-17')=>groups(request(endpoint+'?group='+id+'&start='+start,'GET',undefined,cookie));
+  const ownerGroup=await group(cookieA,{action:'create',name:'Mesa de teste'});
+  const {id}=await ownerGroup.json() as any;
+  check(ownerGroup.status===201&&id,'Cria grupo com vínculo de proprietário');
+  check((await collective(cookieB,id)).status===404,'Calendário coletivo exige participação no grupo');
+  check((await group(cookieB,{action:'invite',group:id})).status===403,'Pessoa de fora não gera convite');
+  const invite=await group(cookieA,{action:'invite',group:id});
+  const {code}=await invite.json() as any;
+  check(invite.status===200&&code,'Gera convite para o proprietário');
+  const joins=await Promise.all([group(cookieB,{action:'join',code}),group(cookieB,{action:'join',code})]);
+  check(joins.map(result=>result.status).sort().join(',')==='200,409','Entrada concorrente cria uma única associação');
+  check((await group(cookieB,{action:'rename',group:id,name:'Inválido'})).status===403,'Membro não gerencia o grupo');
+  const other=await group(cookieB,{action:'create',name:'Outra mesa'});
+  check(other.status===201&&(await (await groups(request(endpoint,'GET',undefined,cookieB))).json() as any[]).length===2,'Uma conta participa de vários grupos');
+  check((await group(cookieB,{action:'join',code:'código inválido'})).status===400,'Rejeita código inválido');
+  check((await group(cookieB,{action:'create',name:'Externo'},'https://outside.local')).status===403,'Valida a origem das mutações');
+
+  await create(request('/api/sessions','POST',{...one,date:'2026-11-17',startTime:'19:15',duration:60,
+   kind:'recurring',frequency:'weekly',until:'2026-11-24',location:'local exclusivo',description:'segredo da agenda'},cookieA));
+  const vote=(cookie:string,state:string)=>group(cookie,{action:'availability',date:'2026-11-24',start:36,end:46,state});
+  check((await vote(cookieA,'preferred')).status===200&&(await vote(cookieB,'free')).status===200,'Grava os estados da própria agenda');
+  const shared=await collective(cookieB,id,'2026-11-24');
+  const raw=await shared.text();
+  const week=JSON.parse(raw);
+  check(!raw.includes('segredo da agenda')&&!raw.includes('local exclusivo')&&!raw.includes(one.title),'A API coletiva nunca envia detalhes privados');
+  check(week.members[0].slots[38]==='busy'&&week.members[0].slots[42]==='preferred'&&week.members[1].slots[37]==='free'&&week.members[1].slots[0]==='unknown','Recorrência ocupa blocos e preserva os quatro estados');
+  check(week.suggestions.some((v:any)=>v.start===41&&v.end===46),'Sugere intervalos contínuos de pelo menos duas horas');
+  const change=await create(request('/api/sessions','POST',{...one,date:'2026-11-24',startTime:'21:00',duration:60},cookieB));
+  check(change.status===201&&(await (await collective(cookieA,id,'2026-11-24')).json() as any).suggestions.length===0,'Nova sessão reflete na agenda coletiva sem redigitação');
+  const rotated=await group(cookieA,{action:'invite',group:id});
+  check(rotated.status===200,'Proprietário pode rotacionar convite');
+  check((await group(cookieB,{action:'leave',group:id})).status===200&&(await collective(cookieB,id)).status===404,'Sair do grupo revoga o acesso');
+  check((await group(cookieB,{action:'join',code})).status===409,'Rotação revoga o código anterior');
+  check((await group(cookieB,{action:'join',code:(await rotated.json() as any).code})).status===200,'Membro pode voltar com o novo convite');
+
+  check((await logout(request('/api/auth/logout','POST',undefined,cookieA))).status===200,'Sair encerra somente a sessão usada');
+  check((await (await auth(request('/api/auth/session','GET',undefined,cookieA))).json() as any).user===null,'Cookie revogado deixa de autenticar');
+  check((await (await auth(request('/api/auth/session','GET',undefined,cookieA2))).json() as any).user?.handle===a.handle,'Outra sessão continua ativa');
+  const again=await login(request('/api/auth/login','POST',a));
+  const againCookie=again.headers.get('set-cookie')?.split(';')[0]||'';
+  check(again.status===200&&(await (await list(request('/api/sessions','GET',undefined,againCookie))).json() as any[]).length>=2,'Novo login recupera agenda após sair');
+  check((await collective(againCookie,id)).status===200,'Novo login preserva o grupo');
+
+  const originalNow=Date.now;
+  try {
+   Date.now=()=>created.user.expiresAt-1;
+   check((await list(request('/api/sessions','GET',undefined,againCookie))).status===200,'Conta permanece ativa no último milissegundo do dia');
+   Date.now=()=>created.user.expiresAt;
+   await cleanupDemo();
+   check(!(await db.select().from(demoAccounts).where(eq(demoAccounts.handle,a.handle)).get())&&
+     !(await db.select().from(demoCalendarEvents).where(eq(demoCalendarEvents.userId,stored!.calendarKey)).get())&&
+     !(await db.select().from(demoAuthSessions).where(eq(demoAuthSessions.handle,a.handle)).get())&&
+     !(await db.select().from(demoFirstSteps).where(eq(demoFirstSteps.userId,stored!.calendarKey)).get()),'Limpeza à meia-noite remove conta, agenda e autenticação sem requisição');
+   check(!(await db.select().from(demoGroups).where(eq(demoGroups.ownerId,stored!.calendarKey)).get())&&
+     !(await db.select().from(demoGroupMembers).where(eq(demoGroupMembers.groupId,id)).get())&&
+     !(await db.select().from(demoAvailability).where(eq(demoAvailability.userId,stored!.calendarKey)).get()),'Limpeza em cascata remove grupos, convites, membros e disponibilidade');
+   check((await list(request('/api/sessions','GET',undefined,againCookie))).status===401,'Sessões anteriores ao reset ficam inválidas');
+   const reuse=await register(request('/api/auth/register','POST',a));
+   const reusedCookie=reuse.headers.get('set-cookie')?.split(';')[0]||'';
+   check(reuse.status===201&&(await (await list(request('/api/sessions','GET',undefined,reusedCookie))).json() as any[]).length===0,'O mesmo @ pode ser cadastrado no novo dia sem herdar dados');
+  }finally{Date.now=originalNow;}
   const concurrent=credentials('race');handles.push(concurrent.handle);const racing=await Promise.all([register(request('/api/auth/register','POST',concurrent)),register(request('/api/auth/register','POST',concurrent))]);check(racing.map(r=>r.status).sort().join(',')==='201,409','Cadastro simultâneo mantém @ globalmente único');
   const brute=credentials('limit');for(let i=0;i<12;i++)await login(request('/api/auth/login','POST',brute));check((await login(request('/api/auth/login','POST',brute))).status===429,'Limita tentativas repetidas de senha');
   return checks;

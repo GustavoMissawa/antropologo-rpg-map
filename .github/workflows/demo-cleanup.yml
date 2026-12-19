@@ -1,0 +1,64 @@
+name: Limpar contas temporárias do ANTROPOLOGO
+
+on:
+  schedule:
+    - cron: '5,15,30 0 * * *'
+      timezone: 'America/Sao_Paulo'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: antropologo-demo-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      CLEANUP_URL: https://antrobologorpg.guss04.chatgpt.site/api/internal/demo-cleanup
+    steps:
+      - name: Limpar dados expirados com a identidade do workflow
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const url = process.env.CLEANUP_URL;
+          const issuer = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          issuer.searchParams.set('audience', url);
+          const issued = await fetch(issuer, {
+            headers: { authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+            redirect: 'error',
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!issued.ok) throw new Error('Falha ao obter identidade do GitHub: ' + issued.status);
+          const { value } = await issued.json();
+          if (typeof value !== 'string' || !value) throw new Error('O GitHub não forneceu identidade do workflow');
+          console.log('::add-mask::' + value);
+
+          for (const delay of [0, 5000, 15000]) {
+            if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+            let result;
+            try {
+              result = await fetch(url, {
+                method: 'POST',
+                headers: { authorization: 'Bearer ' + value },
+                redirect: 'error',
+                signal: AbortSignal.timeout(25000),
+              });
+            } catch {
+              console.warn('Falha temporária de conexão com o Site');
+              continue;
+            }
+            if (result.status === 204) {
+              console.log('Limpeza confirmada em ' + new Date().toISOString());
+              process.exit(0);
+            }
+            if (result.status < 500 && result.status !== 429) {
+              throw new Error('O Site recusou a limpeza: ' + result.status);
+            }
+            console.warn('Falha temporária na limpeza: ' + result.status);
+          }
+          throw new Error('Sem confirmação de limpeza após três tentativas');
+          NODE

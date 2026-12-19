@@ -87,7 +87,7 @@ O favicon preserva o símbolo original do dado, com oito SVGs de mesma geometria
 
 ## Perfil e agenda
 
-O canto superior direito abre o cadastro/login de teste com @ único e senha escolhida pelo usuário. A conta afeta somente o @ e a agenda. Contas e eventos expiram em duas horas e são apagados ao sair; fichas permanecem independentes, na memória da página.
+O canto superior direito abre o cadastro/login de teste com @ único e senha escolhida pelo usuário. A conta afeta somente o @ e a agenda. Contas e dados da Agenda expiram à meia-noite no horário de Brasília. Sair encerra somente o acesso atual; fichas permanecem independentes, na memória da página.
 
 A Agenda tem calendário mensal, filtros, busca, detalhes por dia e próximas sessões. One-shots ocorrem uma vez. Séries semanais, quinzenais ou mensais podem ter data final inclusiva; no mensal, o dia é ajustado para o último dia de meses menores. Edição e exclusão de séries afetam todas as ocorrências. Todos os horários seguem America/Sao_Paulo; sessões após a meia-noite mostram +1 dia.
 
