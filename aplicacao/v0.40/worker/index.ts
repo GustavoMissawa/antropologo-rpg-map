@@ -1,11 +1,17 @@
 import { cleanupDemo } from "../lib/player-server";
+import { getDb } from "../db";
 import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
-  async scheduled() {
-    await cleanupDemo();
+  async scheduled(_controller: ScheduledController, env: Cloudflare.Env) {
+    try {
+      await cleanupDemo(Date.now(), getDb(env.DB));
+    } catch (error) {
+      console.error("Falha na limpeza diária das contas temporárias.", error);
+      throw error;
+    }
   },
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     let binding = ctx.props?.CONNECTORS;
