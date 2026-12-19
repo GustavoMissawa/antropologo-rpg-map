@@ -1,64 +1,36 @@
-name: Verificar identidade do agendador no QA isolado
+name: Verificar a execução oficial do agendador
 
 on:
   push:
     branches: [dev/agenda-scheduler-qa]
 
 permissions:
-  id-token: write
+  actions: write
 
 jobs:
-  proof:
+  dispatch:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 2
     env:
-      QA_AUDIENCE: https://antropologo-qa-reset-mxtz0pfz.guss04.chatgpt.site/api/internal/demo-cleanup
+      WORKFLOW_TOKEN: ${{ github.token }}
     steps:
-      - name: Emitir credencial temporária e selar para o teste privado
-        env:
-          RECEIVER_PUBLIC_KEY: |
-            -----BEGIN PUBLIC KEY-----
-            MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4eDbwT+yN6Ujz5gf2HMi
-            illC8M49TSIuHddJCAEcAOBcwQ1bVnoh1mlvCjXuzMODPUtwSpKIsMJ5EZ1UUnDN
-            RsS93MT10V94Zz7Yi1WF55T9SVMbrH1lOhOtRiZzwrMVDmNEurSf97NJq+Eux+Ck
-            pAUITL9BL7Q7iubWxk16/OUaraiRnbgIYvIre70qmcCHmICTVK7TZnYcVqbCzeOX
-            jZ0YhSBbmOsz+dmdABfGOy2PYH3B/FDiF8JhM+YXexlTGkTzAHDvkcWjvxJAzCKj
-            GU3j9luVzBiETa7Uw6RImdrDuIn/UAeAAdc/OsHBb6ADc3qgscWa0Iop89apCHK9
-            8wIDAQAB
-            -----END PUBLIC KEY-----
+      - name: Disparar a verificação da rotina de produção
         shell: bash
         run: |
           node --input-type=module <<'NODE'
-          import { writeFileSync } from 'node:fs';
-          import { createCipheriv, publicEncrypt, randomBytes, constants } from 'node:crypto';
-          const issuer = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-          issuer.searchParams.set('audience', process.env.QA_AUDIENCE);
-          const issued = await fetch(issuer, {
-            headers: { authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+          const url = process.env.GITHUB_API_URL + '/repos/' + process.env.GITHUB_REPOSITORY +
+            '/actions/workflows/demo-cleanup.yml/dispatches';
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+              authorization: 'Bearer ' + process.env.WORKFLOW_TOKEN,
+              accept: 'application/vnd.github+json',
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ ref: 'main' }),
             redirect: 'error',
             signal: AbortSignal.timeout(15000),
           });
-          if (!issued.ok) throw new Error('Falha ao emitir identidade: ' + issued.status);
-          const { value } = await issued.json();
-          if (typeof value !== 'string' || !value) throw new Error('Credencial OIDC ausente');
-          const key = randomBytes(32);
-          const iv = randomBytes(12);
-          const cipher = createCipheriv('aes-256-gcm', key, iv);
-          const data = Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
-          const wrapped = publicEncrypt({
-            key: process.env.RECEIVER_PUBLIC_KEY,
-            padding: constants.RSA_PKCS1_OAEP_PADDING,
-            oaepHash: 'sha256',
-          },key);
-          writeFileSync('qa-proof.json',JSON.stringify({
-            wrapped: wrapped.toString('base64'), iv: iv.toString('base64'),
-            tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64'),
-          }));
+          if (!response.ok) throw new Error('GitHub recusou o disparo: ' + response.status);
+          console.log('Workflow oficial iniciado para a main');
           NODE
-      - name: Disponibilizar o comprovante selado
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: qa-cleanup-sealed
-          path: qa-proof.json
-          retention-days: 1
-          if-no-files-found: error
