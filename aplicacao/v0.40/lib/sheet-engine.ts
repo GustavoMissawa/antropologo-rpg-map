@@ -1,4 +1,5 @@
 import type { Field, FieldPart, RollVariable, Sheet } from './model';
+import { ab10LegacyReserve } from './ab10.ts';
 
 export type NumericResult={value:number|null;error?:string};
 export const isNumericField=(field:Field)=>['number','calculated','composite','comparison'].includes(field.type);
@@ -8,7 +9,7 @@ export function selfRollPart(field:Field,name:string):FieldPart|undefined{
  if(name==='valor')return 'value';if(name==='modificador')return 'modifier';
  if(field.type==='comparison'){if(name==='atual')return 'value';if(name==='maximo')return 'maximum';}
 }
-export function resolveRollVariables(sheet:Pick<Sheet,'blocks'>,names:string[],variables:RollVariable[],fieldId?:string){
+export function resolveRollVariables(sheet:Pick<Sheet,'blocks'|'ab10Edition'>,names:string[],variables:RollVariable[],fieldId?:string){
  const resolve=createFieldResolver(sheet),values:Record<string,number>=Object.create(null),field=fieldId?sheet.blocks.flatMap(b=>b.fields).find(f=>f.id===fieldId):undefined;
  for(const name of names){
   const self=field?selfRollPart(field,name):undefined;
@@ -18,7 +19,7 @@ export function resolveRollVariables(sheet:Pick<Sheet,'blocks'>,names:string[],v
  }
  return values;
 }
-export function createFieldResolver(sheet:Pick<Sheet,'blocks'>){
+export function createFieldResolver(sheet:Pick<Sheet,'blocks'|'ab10Edition'>){
  const fields=new Map(sheet.blocks.flatMap(b=>b.fields.map(f=>[f.id,f] as const)));
  const cache=new Map<string,NumericResult>(),visiting=new Set<string>();
  function resolve(id:string,part:FieldPart='value',depth=0):NumericResult{
@@ -34,7 +35,23 @@ export function createFieldResolver(sheet:Pick<Sheet,'blocks'>){
    else {const base=resolve(id,'value',depth+1);result=base.value===null?base:{value:Math.floor((base.value-10)/2)};}
   }else if(part==='maximum'){
    if(field.type!=='comparison'||!field.comparison)result={value:null,error:'A origem não tem valor máximo. Edite o vínculo.'};
-   else {const d=field.comparison.dependency,base=d?(d.sourceId?resolve(d.sourceId,d.part,depth+1):{value:null,error:'Escolha a origem do máximo.'}):{value:field.comparison.maximum};result=base.value===null?base:{value:base.value+(d?.offset||0)};if(result.value!==null&&result.value<0)result={value:null,error:'O valor máximo precisa ser zero ou positivo.'};}
+   else {
+    const legacy=field.comparison.ab10Legacy;
+    const d=field.comparison.dependency;
+    if(legacy&&sheet.ab10Edition!=='legacy'){
+     result={value:null,error:'O cálculo de Estamina e Mana pertence à edição legada.'};
+    }else if(legacy){
+     const constitution=resolve(legacy.constitution,'value',depth+1);
+     const attribute=resolve(legacy.attribute,'value',depth+1);
+     const level=resolve(legacy.level,'value',depth+1);
+     result=constitution.value===null?constitution:attribute.value===null?attribute:level.value===null?level:
+      {value:ab10LegacyReserve(constitution.value,attribute.value,level.value)};
+    }else{
+     const base=d?(d.sourceId?resolve(d.sourceId,d.part,depth+1):{value:null,error:'Escolha a origem do máximo.'}):{value:field.comparison.maximum};
+     result=base.value===null?base:{value:base.value+(d?.offset||0)};
+    }
+    if(result.value!==null&&result.value<0)result={value:null,error:'O valor máximo precisa ser zero ou positivo.'};
+   }
   }else if(field.type==='calculated'){
    const d=field.dependency;if(!d||!d.sourceId)result={value:null,error:'Escolha um campo de origem.'};
    else {const base=resolve(d.sourceId,d.part,depth+1);result=base.value===null?base:{value:base.value+d.offset};}
