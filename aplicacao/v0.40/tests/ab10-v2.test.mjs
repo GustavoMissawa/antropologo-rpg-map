@@ -81,3 +81,21 @@ test('A dificuldade soma núcleo e cada runa, sem criar um custo de UM', () => {
   assert.throws(()=>ab10SpellDifficulty(NaN,[2]));
   assert.throws(()=>ab10SpellDifficulty(2,[Infinity]));
 });
+
+test('A referência oficial governa a edição padrão, mesmo com identificadores fora da ordem numérica', async () => {
+  const { makeSheet, makeRulebook, parseRulebook, serializeRulebook } = await import('../lib/model.ts');
+  const entry=(id)=>({id,title:id,content:'Regras',status:'canon',children:[]});
+  const original={...makeRulebook('Outro sistema'),chapters:[entry('anterior'),entry('vigente')],
+    officialEdition:{id:'9',label:'Oficial anterior',topicId:'anterior'},sheetTemplate:makeSheet('Modelo anterior','')};
+  const stored=characterFromRulebook(original,'Mara');
+  const current={...original,officialEdition:{id:'3',label:'Nova oficial',topicId:'vigente'},
+    previousEditions:[{...original.officialEdition,sheetTemplate:original.sheetTemplate}],sheetTemplate:undefined};
+  assert.equal(characterFromRulebook(current,'Rui').systemEdition,'3');
+  assert.equal(characterFromRulebook(current,'Rui','','9').systemEdition,'9');
+  assert.throws(()=>characterFromRulebook(current,'Rui','','5'),/edição/i);
+  assert.strictEqual(syncSheetSystem(stored,[current]),stored);
+  assert.equal(parseSheet(JSON.parse(serializeExportContent(stored))).systemEdition,'9');
+  const imported=parseRulebook(JSON.parse(serializeRulebook(current)));
+  assert.equal(findRule(imported.chapters,imported.officialEdition.topicId).title,'vigente');
+  assert.equal(findRule(imported.chapters,imported.previousEditions[0].topicId).title,'anterior');
+});

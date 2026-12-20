@@ -75,7 +75,7 @@ export function RulesLibrary({orbital=false,nebulae=true,systemApproach,approach
  },[activeId,topicId,anchorId,onEditorDirtyChange]);
  const book=books.find(b=>b.id===activeId),fixed=book?.id===AB10_RULEBOOK_ID,customCount=books.filter(b=>b.id!==AB10_RULEBOOK_ID).length;
  const requested=book&&topicId!==undefined?findRule(book.chapters,topicId):undefined;
- const selected=requested||book?.chapters[0],location=book&&selected?ruleLocation(book.chapters,selected.id):undefined;
+ const selected=requested||(book?.officialEdition?findRule(book.chapters,book.officialEdition.topicId):book?.chapters[0]),location=book&&selected?ruleLocation(book.chapters,selected.id):undefined;
  const missingTopic=!!book&&topicId!==undefined&&!requested;
  const selectedAnchor=anchorId&&requested&&ruleDocumentHeadings(requested.document).some(h=>h.id===anchorId)?anchorId:undefined;
  const sceneView:OrbitalView=(!orbital||editor||anchorId||topicId!==undefined&&view!=='orbit')?'reading':requested?'focus':'exploration';
@@ -190,9 +190,8 @@ export function RulesLibrary({orbital=false,nebulae=true,systemApproach,approach
     <div className="page-eyebrow">{fixed?'ABSOLUTE 10 / CONJUNTO FIXO':'SEU SISTEMA, SUAS HISTÓRIAS'}</div>
     <div className="page-title-row ruleset-title"><div className="ruleset-heading-copy"><h1>{book.name}<span className="accent">.</span></h1><p className="ruleset-desktop-description">{book.description||'Organize o seu sistema em capítulos e subseções.'}</p>{book.description&&<details className="ruleset-mobile-description"><summary><Info size={14}/> Sobre o sistema</summary><p>{book.description}</p></details>}</div><div className="action-group wrap ruleset-header-actions">{readerActions}</div></div>
    </>}
-   {fixed&&<div className="action-group wrap" role="group" aria-label="Edições do Absolute 10">
-    <button type="button" className="button secondary" onClick={()=>choose('welcome',undefined,true)}>AB10 2.0 · Oficial</button>
-    <button type="button" className="button secondary" onClick={()=>choose('legacy',undefined,true)}>AB10 · Legado</button>
+   {book.officialEdition&&<div className="action-group wrap" role="group" aria-label="Edições do sistema">
+    {[book.officialEdition,...(book.previousEditions||[])].map(edition=><button key={edition.id} type="button" className="button secondary" onClick={()=>choose(edition.topicId,undefined,true)}>{edition.label}</button>)}
    </div>}
    <div className="ruleset-compact-context">{orbital && !liquid && <RulesetGlassLens/>}
    <div className="ruleset-context-block"><div className="ruleset-context-info"><span>{fixed?<><LockKeyhole size={14}/> Conjunto fixo · somente consulta</>:<><BookOpen size={14}/> Seu conjunto · edição livre</>}</span><span className="ruleset-topic-count">{total}/{MAX_RULE_TOPICS} tópicos</span></div>{!fixed&&<button type="button" className="button secondary ruleset-edit" onClick={()=>{setMetadata({id:book.id,name:book.name,description:book.description,logo:book.logo,dice:book.dice,visuals:book.visuals});}}><Pencil size={16}/> Editar sistema</button>}</div>

@@ -17,7 +17,7 @@ export type BlockLayout = { x:number; y:number; width:number; height?:number };
 export type Block = { id: string; title: string; description: string; kind: string; fields: Field[]; tabId:string; layout:BlockLayout; color?:string; columns?:number; image?:BlockImage };
 export type SheetTab = { id:string; title:string };
 export type PositionMode='free'|'grid';
-export type Sheet = { format: 'ab10-character'; version: 13; ab10Edition?:AB10Edition; portrait?:string; connections?:BlockConnection[]; system?:SheetSystem; id: string; name: string; player: string; description: string; updatedAt: string; blocks: Block[]; tabs:SheetTab[]; activeTabId:string; rolls:RollTemplate[]; positionMode:PositionMode };
+export type Sheet = { format: 'ab10-character'; version: 13; ab10Edition?:AB10Edition; systemEdition?:string; portrait?:string; connections?:BlockConnection[]; system?:SheetSystem; id: string; name: string; player: string; description: string; updatedAt: string; blocks: Block[]; tabs:SheetTab[]; activeTabId:string; rolls:RollTemplate[]; positionMode:PositionMode };
 export const MAP_LIMIT=16000;
 export const GRID_SIZE=24,MAX_FIELD_DETAILS=10000;
 export const layoutForIndex=(index:number):BlockLayout=>({x:48+(index%4)*408,y:48+Math.floor(index/4)*560,width:368});
@@ -42,6 +42,7 @@ export const uid = () => {
 };
 export const makeSheet = (name: string, player: string): Sheet => ({format:'ab10-character',version:13,id:uid(),name:name.trim()||'Novo personagem',player,description:'',updatedAt:new Date().toISOString(),blocks:[],tabs:[{id:'main',title:'Principal'}],activeTabId:'main',rolls:[],positionMode:'free'});
 export const makeBlock = (kind: string,tabId='main',index=0): Block => ({id:uid(),title:({attributes:'Atributos',skills:'Perícias',resources:'Recursos',notes:'Anotações',custom:'Novo bloco',image:'Imagem'} as Record<string,string>)[kind]||'Novo bloco',description:'',kind,tabId,layout:{...layoutForIndex(index),...(kind==='image'?{height:260}:{})},fields:kind==='notes'?[{id:uid(),label:'Anotações',type:'longtext',value:''}]:[]});
+const validEditionId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value);
 export function parseSheet(input: unknown): Sheet {
   const fail = (): never => { throw new Error('Arquivo inválido. Escolha uma ficha .ab10 ou .json exportada pelo ANTROPOLOGO RPG ou AB10.'); };
   if (!input || typeof input !== 'object') return fail();
@@ -49,6 +50,7 @@ export function parseSheet(input: unknown): Sheet {
   if (s.format !== 'ab10-character' || ![1,2,3,4,5,6,7,8,9,10,11,12,13].includes(s.version) || typeof s.name !== 'string' || s.name.length > 200 || typeof s.player !== 'string' || s.player.length > 200 || typeof s.description !== 'string' || s.description.length > 20000 || !Array.isArray(s.blocks) || s.blocks.length > 100) return fail();
   if(s.portrait!==undefined&&!validSheetImage(s.portrait))return fail();
   if(s.ab10Edition!==undefined&&(s.version<13||(s.ab10Edition!=='2.0'&&s.ab10Edition!=='legacy')))return fail();
+  if(s.systemEdition!==undefined&&!validEditionId(s.systemEdition))return fail();
   const positionMode:PositionMode=s.version<5?'free':s.positionMode;if(!['free','grid'].includes(positionMode))return fail();
   const fieldIds=new Map<string,string>(),blockIds=new Map<string,string>();
   const reference=(id:unknown):id is string=>typeof id==='string'&&id.length<=100;
@@ -120,7 +122,7 @@ export function parseSheet(input: unknown): Sheet {
     });
   })();
   const connections=s.version>=11?parseBlockConnections(s.connections,blocks,blockIds):undefined;
-  return {format:'ab10-character',version:13,id:typeof s.id==='string'&&s.id.length<100?s.id:uid(),name:s.name,player:s.player,description:s.description,updatedAt:typeof s.updatedAt==='string'&&!Number.isNaN(Date.parse(s.updatedAt))?s.updatedAt:new Date().toISOString(),blocks,tabs,activeTabId,rolls,positionMode,...(s.ab10Edition?{ab10Edition:s.ab10Edition}:{}),...(s.portrait?{portrait:s.portrait}:{}),...(connections?{connections}:{}),...(s.version>=9&&s.system!==undefined?{system:parseSheetSystem(s.system)}:{})};
+  return {format:'ab10-character',version:13,id:typeof s.id==='string'&&s.id.length<100?s.id:uid(),name:s.name,player:s.player,description:s.description,updatedAt:typeof s.updatedAt==='string'&&!Number.isNaN(Date.parse(s.updatedAt))?s.updatedAt:new Date().toISOString(),blocks,tabs,activeTabId,rolls,positionMode,...(s.ab10Edition?{ab10Edition:s.ab10Edition}:{}),...(s.systemEdition?{systemEdition:s.systemEdition}:{}),...(s.portrait?{portrait:s.portrait}:{}),...(connections?{connections}:{}),...(s.version>=9&&s.system!==undefined?{system:parseSheetSystem(s.system)}:{})};
 }
 export function copyBlock(block:Block):Block {
   const ids=new Map(block.fields.map(f=>[f.id,uid()]));
@@ -131,7 +133,9 @@ export function findRule(tree:Rule[],id:string):Rule|undefined { for(const r of 
 export function mapRules(tree:Rule[],id:string,fn:(r:Rule)=>Rule):Rule[] {return tree.map(r=>r.id===id?fn(r):{...r,children:mapRules(r.children,id,fn)});}
 export const countRules=(tree:Rule[]):number=>tree.reduce((n,r)=>n+1+countRules(r.children),0);
 export const MAX_RULE_TOPICS=300,MAX_RULE_DEPTH=12,MAX_RULEBOOKS=50,MAX_RULEBOOK_BYTES=CONTENT_QUOTAS.ruleset;
-export type Rulebook={format:'rpg-ruleset';version:1;themeKey?:string;visuals?:SystemVisuals;id:string;name:string;description:string;logo?:string;dice?:DiceSet;sheetTemplate?:Sheet;updatedAt:string;chapters:Rule[]};
+export type SystemEdition={id:string;label:string;topicId:string};
+export type PreviousEdition=SystemEdition & {sheetTemplate?:Sheet;dice?:DiceSet};
+export type Rulebook={officialEdition?:SystemEdition;previousEditions?:PreviousEdition[];format:'rpg-ruleset';version:1;themeKey?:string;visuals?:SystemVisuals;id:string;name:string;description:string;logo?:string;dice?:DiceSet;sheetTemplate?:Sheet;updatedAt:string;chapters:Rule[]};
 export const MAX_RULE_LOGO_BYTES=512*1024,MAX_RULE_LOGO_UPLOAD_BYTES=2*1024*1024;
 export function validRulebookLogo(value:unknown):value is string{
  if(typeof value!=='string'||value.length>Math.ceil(MAX_RULE_LOGO_BYTES/3)*4+40)return false;
@@ -174,11 +178,29 @@ function makeAB10Sheet(name: string, player: string, edition: AB10Edition): Shee
 }
 export function makeAB10Rulebook():Rulebook{
  return {...makeRulebook('AB10 — Absolute 10','AB10 2.0 é a edição oficial. A edição legada pode ser consultada no mesmo sistema.'),
-  id:AB10_RULEBOOK_ID,themeKey:'absolute10',chapters:structuredClone(initialRules),sheetTemplate:makeAB10Sheet('Modelo AB10 2.0','','2.0')};
+  id:AB10_RULEBOOK_ID,
+  officialEdition:{id:'2.0',label:'AB10 2.0 · Oficial',topicId:'welcome'},
+  previousEditions:[{id:'legacy',label:'AB10 · Legado',topicId:'legacy',sheetTemplate:makeAB10Sheet('Modelo AB10 Legado','','legacy')}],
+  themeKey:'absolute10',chapters:structuredClone(initialRules),sheetTemplate:makeAB10Sheet('Modelo AB10 2.0','','2.0')};
 }
 function validateRulebook(input:unknown):asserts input is Rulebook{
  if(!input||typeof input!=='object')throw new Error('Arquivo inválido. Escolha um conjunto .regras ou .json salvo pelo site.');
  const b=input as Rulebook;if(b.format!=='rpg-ruleset'||b.version!==1||typeof b.name!=='string'||!b.name.trim()||b.name.length>200||typeof b.description!=='string'||b.description.length>2000||!validRules(b.chapters))throw new Error('Conjunto inválido. Confira o nome, os capítulos e o formato do arquivo .regras.');
+ const editionIds=new Set<string>();
+ const checkEdition=(edition:SystemEdition)=>{
+  if(!edition||!validEditionId(edition.id)||typeof edition.label!=='string'||!edition.label.trim()||edition.label.length>200||
+     typeof edition.topicId!=='string'||!findRule(b.chapters,edition.topicId)||editionIds.has(edition.id))throw new Error('Edição de sistema inválida.');
+  editionIds.add(edition.id);
+ };
+ if(b.officialEdition!==undefined)checkEdition(b.officialEdition);
+ if(b.previousEditions!==undefined){
+  if(!b.officialEdition||!Array.isArray(b.previousEditions)||b.previousEditions.length>20)throw new Error('Histórico de edições inválido.');
+  for(const edition of b.previousEditions){
+   checkEdition(edition);
+   if(edition.sheetTemplate!==undefined)parseSheet(edition.sheetTemplate);
+   if(edition.dice!==undefined)parseDiceSet(edition.dice);
+  }
+ }
  if(b.dice!==undefined)parseDiceSet(b.dice);
  if(b.visuals!==undefined)parseSystemVisuals(b.visuals);
  if(b.logo!==undefined&&!validRulebookLogo(b.logo))throw new Error('Logo inválida. Use uma imagem PNG, JPG ou WebP enviada pelo editor do sistema.');
@@ -204,7 +226,7 @@ function normalizeSystemRollPolicy(book:Rulebook):Rulebook{
  return {...book,dice:{...catalog,resolution:{method:'numeric',...book.dice?.resolution,actionLimits:actions}},sheetTemplate:{...source,version:13,blocks,rolls}};
 }
 export function serializeRulebook(book:Rulebook):string{
- validateRulebook(book);book=normalizeSystemRollPolicy(book);const output=JSON.stringify({format:'rpg-ruleset',version:1,id:book.id,name:book.name,description:book.description,...(book.logo?{logo:book.logo}:{}),...(book.dice!==undefined?{dice:parseDiceSet(book.dice)}:{}),...(book.sheetTemplate?{sheetTemplate:bindSheetToRulebook(book.sheetTemplate,book)}:{}),updatedAt:book.updatedAt,chapters:book.chapters,...(book.visuals!==undefined?{visuals:parseSystemVisuals(book.visuals)}:{})},null,2);
+ validateRulebook(book);book=normalizeSystemRollPolicy(book);const output=JSON.stringify({format:'rpg-ruleset',version:1,id:book.id,name:book.name,description:book.description,...(book.logo?{logo:book.logo}:{}),...(book.dice!==undefined?{dice:parseDiceSet(book.dice)}:{}),...(book.sheetTemplate?{sheetTemplate:bindSheetToRulebook(book.sheetTemplate,book)}:{}),...(book.officialEdition?{officialEdition:book.officialEdition}:{}),...(book.previousEditions?{previousEditions:book.previousEditions}:{}),updatedAt:book.updatedAt,chapters:book.chapters,...(book.visuals!==undefined?{visuals:parseSystemVisuals(book.visuals)}:{})},null,2);
  if(new TextEncoder().encode(output).byteLength>MAX_RULEBOOK_BYTES)throw new Error('O conjunto ultrapassa a cota de '+contentQuotaLabel('ruleset')+', incluindo regras, imagens, personalização e ficha-modelo. Remova conteúdo ou use imagens menores.');return output;
 }
 export function parseRulebook(input:unknown):Rulebook{
@@ -212,7 +234,9 @@ export function parseRulebook(input:unknown):Rulebook{
  const topicIds=new Map<string,string>();const collect=(tree:Rule[])=>{for(const r of tree){topicIds.set(r.id,uid());collect(r.children);}};collect(normalized.chapters);
  const clone=(tree:Rule[]):Rule[]=>tree.map(r=>({id:topicIds.get(r.id)!,title:r.title,content:r.document?ruleDocumentText(r.document):r.content,...(r.document?{document:remapRuleDocument(r.document,topicIds)}:{}),status:r.status,children:clone(r.children)}));
  const book={...makeRulebook(normalized.name,normalized.description,normalized.logo),...(normalized.visuals!==undefined?{visuals:parseSystemVisuals(normalized.visuals)}:{}),...(normalized.dice!==undefined?{dice:parseDiceSet(normalized.dice)}:{}),updatedAt:typeof normalized.updatedAt==='string'&&!Number.isNaN(Date.parse(normalized.updatedAt))?normalized.updatedAt:new Date().toISOString(),chapters:clone(normalized.chapters)};
- return {...book,...(normalized.sheetTemplate?{sheetTemplate:bindSheetToRulebook(copySheet(normalized.sheetTemplate),book)}:{})};
+ const remapEdition=<T extends SystemEdition>(edition:T)=>({...edition,topicId:topicIds.get(edition.topicId)!});
+ return {...book,...(normalized.officialEdition?{officialEdition:remapEdition(normalized.officialEdition)}:{}),
+  ...(normalized.previousEditions?{previousEditions:normalized.previousEditions.map(remapEdition)}:{}),...(normalized.sheetTemplate?{sheetTemplate:bindSheetToRulebook(copySheet(normalized.sheetTemplate),book)}:{})};
 }
 // Reuse the complete sheet importer so all field, dice and tab references are
 // remapped together. Neither a model draft nor a character shares mutable data.
@@ -224,11 +248,14 @@ export function withRulebookSheetTemplate(book:Rulebook,source:Sheet|undefined):
  if(next.sheetTemplate)next={...next,sheetTemplate:bindSheetToRulebook(next.sheetTemplate,next)};
  serializeRulebook(next);return next;
 }
-export function characterFromRulebook(book:Rulebook,name:string,player='',edition:AB10Edition='2.0'):Sheet{
- if(book.id===AB10_RULEBOOK_ID&&edition==='legacy')return makeAB10Sheet(name,player,edition);
- if(!book.sheetTemplate)throw new Error('Este conjunto ainda não possui uma ficha-modelo.');
- book=normalizeSystemRollPolicy(book);
- return bindSheetToRulebook({...copySheet(book.sheetTemplate!),name:name.trim()||'Novo personagem',player},book);
+export function characterFromRulebook(book:Rulebook,name:string,player='',editionId=book.officialEdition?.id):Sheet{
+ const previous=editionId!==book.officialEdition?.id?book.previousEditions?.find(e=>e.id===editionId):undefined;
+ if(editionId!==book.officialEdition?.id&&!previous)throw new Error('A edição selecionada não está disponível.');
+ const editionBook=normalizeSystemRollPolicy(previous?{...book,sheetTemplate:previous.sheetTemplate,dice:previous.dice}:book);
+ if(!editionId&&!editionBook.sheetTemplate)throw new Error('Este conjunto ainda não possui uma ficha-modelo.');
+ const sheet=editionBook.sheetTemplate?{...copySheet(editionBook.sheetTemplate),name:name.trim()||'Novo personagem',player}:makeSheet(name,player);
+ const bound=bindSheetToRulebook({...sheet,system:undefined},editionBook);
+ return editionId?{...bound,systemEdition:editionId}:bound;
 }
 /** Only the dice context follows the system; character structure and values stay independent. */
 export function bindSheetToRulebook(sheet:Sheet,book:Pick<Rulebook,'id'|'name'|'dice'>):Sheet{
@@ -238,7 +265,7 @@ export function bindSheetToRulebook(sheet:Sheet,book:Pick<Rulebook,'id'|'name'|'
  return {...sheet,system};
 }
 export function syncSheetSystem(sheet:Sheet,books:Rulebook[]):Sheet{
- const book=sheet.system&&books.find(b=>b.id===sheet.system!.id);return book?bindSheetToRulebook(sheet,book):sheet;
+ const book=sheet.system&&books.find(b=>b.id===sheet.system!.id);return book&&!book.officialEdition&&!sheet.systemEdition?bindSheetToRulebook(sheet,book):sheet;
 }
 export function addRulebook(library:Rulebook[],book:Rulebook):Rulebook[]{
  if(library.filter(b=>b.id!==AB10_RULEBOOK_ID).length>=MAX_RULEBOOKS)throw new Error('Você já tem 50 conjuntos nesta página. Salve e remova um para criar outro.');
