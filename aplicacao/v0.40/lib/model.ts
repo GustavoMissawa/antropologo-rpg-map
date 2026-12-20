@@ -4,9 +4,12 @@ import { availableDice,parseDiceSet,parseSheetSystem,parseKeepOverride,type Keep
 import { validRuleDocument,remapRuleDocument,ruleDocumentText,type RuleDocument } from './rule-document.ts';
 import { validBlockColor,validFieldColumns,validSheetImage,type BlockImage } from './sheet-visual.ts';
 import { parseBlockConnections,type BlockConnection } from './sheet-connections.ts';
+import { AB10_RULEBOOK_ID, remapAB10Maximum, type AB10Edition, type AB10LegacyMaximum } from './ab10.ts';
+import { ab10Rules } from './ab10-rules.ts';
+export { AB10_RULEBOOK_ID } from './ab10.ts';
 export type FieldPart = 'value'|'modifier'|'maximum';
 export type Dependency = { sourceId:string; part:FieldPart; offset:number };
-export type Field = { id: string; label: string; details?:string; columnSpan?:number; row?:number; rowSize?:number; type: 'number'|'text'|'longtext'|'checkbox'|'calculated'|'composite'|'comparison'; value: string|number|boolean; dependency?:Dependency; roll?:FieldRoll; composite?:{mode:'manual'|'ability';modifier:number}; comparison?:{maximum:number;dependency?:Dependency} };
+export type Field = { id: string; label: string; details?:string; columnSpan?:number; row?:number; rowSize?:number; type: 'number'|'text'|'longtext'|'checkbox'|'calculated'|'composite'|'comparison'; value: string|number|boolean; dependency?:Dependency; roll?:FieldRoll; composite?:{mode:'manual'|'ability';modifier:number}; comparison?:{maximum:number;dependency?:Dependency;ab10Legacy?:AB10LegacyMaximum} };
 export type RollVariable = { name:string; fieldId:string; part:FieldPart };
 export type FieldRoll = { formula:string; variables:RollVariable[]; keep?:KeepOverride; systemActionId?:string };
 export type RollTemplate = FieldRoll & { id:string; name:string };
@@ -14,7 +17,7 @@ export type BlockLayout = { x:number; y:number; width:number; height?:number };
 export type Block = { id: string; title: string; description: string; kind: string; fields: Field[]; tabId:string; layout:BlockLayout; color?:string; columns?:number; image?:BlockImage };
 export type SheetTab = { id:string; title:string };
 export type PositionMode='free'|'grid';
-export type Sheet = { format: 'ab10-character'; version: 13; portrait?:string; connections?:BlockConnection[]; system?:SheetSystem; id: string; name: string; player: string; description: string; updatedAt: string; blocks: Block[]; tabs:SheetTab[]; activeTabId:string; rolls:RollTemplate[]; positionMode:PositionMode };
+export type Sheet = { format: 'ab10-character'; version: 13; ab10Edition?:AB10Edition; systemEdition?:string; portrait?:string; connections?:BlockConnection[]; system?:SheetSystem; id: string; name: string; player: string; description: string; updatedAt: string; blocks: Block[]; tabs:SheetTab[]; activeTabId:string; rolls:RollTemplate[]; positionMode:PositionMode };
 export const MAP_LIMIT=16000;
 export const GRID_SIZE=24,MAX_FIELD_DETAILS=10000;
 export const layoutForIndex=(index:number):BlockLayout=>({x:48+(index%4)*408,y:48+Math.floor(index/4)*560,width:368});
@@ -39,12 +42,15 @@ export const uid = () => {
 };
 export const makeSheet = (name: string, player: string): Sheet => ({format:'ab10-character',version:13,id:uid(),name:name.trim()||'Novo personagem',player,description:'',updatedAt:new Date().toISOString(),blocks:[],tabs:[{id:'main',title:'Principal'}],activeTabId:'main',rolls:[],positionMode:'free'});
 export const makeBlock = (kind: string,tabId='main',index=0): Block => ({id:uid(),title:({attributes:'Atributos',skills:'Perícias',resources:'Recursos',notes:'Anotações',custom:'Novo bloco',image:'Imagem'} as Record<string,string>)[kind]||'Novo bloco',description:'',kind,tabId,layout:{...layoutForIndex(index),...(kind==='image'?{height:260}:{})},fields:kind==='notes'?[{id:uid(),label:'Anotações',type:'longtext',value:''}]:[]});
+const validEditionId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value);
 export function parseSheet(input: unknown): Sheet {
   const fail = (): never => { throw new Error('Arquivo inválido. Escolha uma ficha .ab10 ou .json exportada pelo ANTROPOLOGO RPG ou AB10.'); };
   if (!input || typeof input !== 'object') return fail();
   const s = input as Record<string, any>;
   if (s.format !== 'ab10-character' || ![1,2,3,4,5,6,7,8,9,10,11,12,13].includes(s.version) || typeof s.name !== 'string' || s.name.length > 200 || typeof s.player !== 'string' || s.player.length > 200 || typeof s.description !== 'string' || s.description.length > 20000 || !Array.isArray(s.blocks) || s.blocks.length > 100) return fail();
   if(s.portrait!==undefined&&!validSheetImage(s.portrait))return fail();
+  if(s.ab10Edition!==undefined&&(s.version<13||(s.ab10Edition!=='2.0'&&s.ab10Edition!=='legacy')))return fail();
+  if(s.systemEdition!==undefined&&!validEditionId(s.systemEdition))return fail();
   const positionMode:PositionMode=s.version<5?'free':s.positionMode;if(!['free','grid'].includes(positionMode))return fail();
   const fieldIds=new Map<string,string>(),blockIds=new Map<string,string>();
   const reference=(id:unknown):id is string=>typeof id==='string'&&id.length<=100;
@@ -93,6 +99,11 @@ export function parseSheet(input: unknown): Sheet {
       if(f.type==='comparison'){
         if(!f.comparison||!finite(f.comparison.maximum)||f.comparison.maximum<0)return fail();field.comparison={maximum:f.comparison.maximum};
         if(f.comparison.dependency!==undefined){const d=f.comparison.dependency;if(!d||!reference(d.sourceId)||!part(d.part)||!finite(d.offset))return fail();field.comparison.dependency={sourceId:d.sourceId,part:d.part,offset:d.offset};}
+        if(s.version>=13&&f.comparison.ab10Legacy!==undefined){
+          const refs=f.comparison.ab10Legacy;
+          if(!refs||!reference(refs.constitution)||!reference(refs.attribute)||!reference(refs.level)||f.comparison.dependency!==undefined)return fail();
+          field.comparison.ab10Legacy={constitution:refs.constitution,attribute:refs.attribute,level:refs.level};
+        }
       }
       if(s.version>=4&&f.roll!==undefined){if(!['number','composite','calculated','comparison'].includes(f.type))return fail();field.roll=parseRoll(f.roll);}
       return field;
@@ -100,7 +111,7 @@ export function parseSheet(input: unknown): Sheet {
     if(s.version>=8){const rows=new Map<number,number>();for(const f of parsed.fields)if(f.row!==undefined){const total=(rows.get(f.row)||0)+(f.columnSpan||1);if(total>4)return fail();rows.set(f.row,total);}}
     return parsed;
   });
-  for(const block of blocks)for(const field of block.fields){if(field.dependency)field.dependency.sourceId=fieldIds.get(field.dependency.sourceId)||field.dependency.sourceId;if(field.comparison?.dependency)field.comparison.dependency.sourceId=fieldIds.get(field.comparison.dependency.sourceId)||field.comparison.dependency.sourceId;if(field.roll)field.roll.variables=remapVariables(field.roll.variables);}
+  for(const block of blocks)for(const field of block.fields){if(field.dependency)field.dependency.sourceId=fieldIds.get(field.dependency.sourceId)||field.dependency.sourceId;if(field.comparison?.dependency)field.comparison.dependency.sourceId=fieldIds.get(field.comparison.dependency.sourceId)||field.comparison.dependency.sourceId;if(field.comparison?.ab10Legacy)field.comparison.ab10Legacy=remapAB10Maximum(field.comparison.ab10Legacy,fieldIds);if(field.roll)field.roll.variables=remapVariables(field.roll.variables);}
   const rollIds=new Set<string>();
   const rolls:RollTemplate[]=s.version<3?[]:(()=>{
     if(!Array.isArray(s.rolls)||s.rolls.length>50)return fail();
@@ -111,25 +122,20 @@ export function parseSheet(input: unknown): Sheet {
     });
   })();
   const connections=s.version>=11?parseBlockConnections(s.connections,blocks,blockIds):undefined;
-  return {format:'ab10-character',version:13,id:typeof s.id==='string'&&s.id.length<100?s.id:uid(),name:s.name,player:s.player,description:s.description,updatedAt:typeof s.updatedAt==='string'&&!Number.isNaN(Date.parse(s.updatedAt))?s.updatedAt:new Date().toISOString(),blocks,tabs,activeTabId,rolls,positionMode,...(s.portrait?{portrait:s.portrait}:{}),...(connections?{connections}:{}),...(s.version>=9&&s.system!==undefined?{system:parseSheetSystem(s.system)}:{})};
+  return {format:'ab10-character',version:13,id:typeof s.id==='string'&&s.id.length<100?s.id:uid(),name:s.name,player:s.player,description:s.description,updatedAt:typeof s.updatedAt==='string'&&!Number.isNaN(Date.parse(s.updatedAt))?s.updatedAt:new Date().toISOString(),blocks,tabs,activeTabId,rolls,positionMode,...(s.ab10Edition?{ab10Edition:s.ab10Edition}:{}),...(s.systemEdition?{systemEdition:s.systemEdition}:{}),...(s.portrait?{portrait:s.portrait}:{}),...(connections?{connections}:{}),...(s.version>=9&&s.system!==undefined?{system:parseSheetSystem(s.system)}:{})};
 }
 export function copyBlock(block:Block):Block {
   const ids=new Map(block.fields.map(f=>[f.id,uid()]));
-  return {...block,id:uid(),title:(block.title+' (cópia)').slice(0,200),...(block.image?{image:{...block.image}}:{}),layout:limitLayout({...block.layout,x:block.layout.x+40,y:block.layout.y+40}),fields:block.fields.map(f=>({...f,id:ids.get(f.id)!,...(f.roll?{roll:{...f.roll,variables:f.roll.variables.map(v=>({...v,fieldId:ids.get(v.fieldId)||v.fieldId}))}}:{}),...(f.composite?{composite:{...f.composite}}:{}),...(f.comparison?{comparison:{...f.comparison,...(f.comparison.dependency?{dependency:{...f.comparison.dependency,sourceId:ids.get(f.comparison.dependency.sourceId)||f.comparison.dependency.sourceId}}:{})}}:{}),...(f.dependency?{dependency:{...f.dependency,sourceId:ids.get(f.dependency.sourceId)||f.dependency.sourceId}}:{})}))};
+  return {...block,id:uid(),title:(block.title+' (cópia)').slice(0,200),...(block.image?{image:{...block.image}}:{}),layout:limitLayout({...block.layout,x:block.layout.x+40,y:block.layout.y+40}),fields:block.fields.map(f=>({...f,id:ids.get(f.id)!,...(f.roll?{roll:{...f.roll,variables:f.roll.variables.map(v=>({...v,fieldId:ids.get(v.fieldId)||v.fieldId}))}}:{}),...(f.composite?{composite:{...f.composite}}:{}),...(f.comparison?{comparison:{...f.comparison,...(f.comparison.ab10Legacy?{ab10Legacy:remapAB10Maximum(f.comparison.ab10Legacy,ids)}:{}),...(f.comparison.dependency?{dependency:{...f.comparison.dependency,sourceId:ids.get(f.comparison.dependency.sourceId)||f.comparison.dependency.sourceId}}:{})}}:{}),...(f.dependency?{dependency:{...f.dependency,sourceId:ids.get(f.dependency.sourceId)||f.dependency.sourceId}}:{})}))};
 }
-export const initialRules: Rule[] = [
-  {id:'welcome',title:'Bem-vindo ao AB10',content:'Este é o espaço de consulta do Absolute 10. Use o índice ao lado para explorar os capítulos do sistema.\n\nA estrutura já está preparada para receber o conteúdo oficial. Os capítulos reservados não contêm mecânicas inventadas: o AB10 é um conjunto fixo do site e pode ser consultado por aqui. Para escrever suas próprias regras, volte aos conjuntos e escolha Suas regras.\n\nPara começar a jogar com uma ficha personalizada, acesse Ficha e escolha Criar ficha. Adicione apenas os blocos e campos de que seu personagem precisa.',status:'draft',children:[]},
-  {id:'character',title:'Criação de personagem',content:'',status:'draft',children:[{id:'attributes',title:'Atributos',content:'',status:'draft',children:[]},{id:'skills',title:'Perícias',content:'',status:'draft',children:[]},{id:'derived',title:'Valores derivados',content:'',status:'draft',children:[]}]},
-  {id:'dice',title:'Sistema de dados',content:'',status:'draft',children:[]},
-  {id:'combat',title:'Combate e turnos',content:'',status:'draft',children:[]},
-  {id:'magic',title:'Magia e mana',content:'',status:'draft',children:[]}
-];
+export const initialRules = ab10Rules;
 export function findRule(tree:Rule[],id:string):Rule|undefined { for(const r of tree){if(r.id===id)return r;const c=findRule(r.children,id);if(c)return c;} }
 export function mapRules(tree:Rule[],id:string,fn:(r:Rule)=>Rule):Rule[] {return tree.map(r=>r.id===id?fn(r):{...r,children:mapRules(r.children,id,fn)});}
 export const countRules=(tree:Rule[]):number=>tree.reduce((n,r)=>n+1+countRules(r.children),0);
 export const MAX_RULE_TOPICS=300,MAX_RULE_DEPTH=12,MAX_RULEBOOKS=50,MAX_RULEBOOK_BYTES=CONTENT_QUOTAS.ruleset;
-export const AB10_RULEBOOK_ID='ab10';
-export type Rulebook={format:'rpg-ruleset';version:1;themeKey?:string;visuals?:SystemVisuals;id:string;name:string;description:string;logo?:string;dice?:DiceSet;sheetTemplate?:Sheet;updatedAt:string;chapters:Rule[]};
+export type SystemEdition={id:string;label:string;topicId:string};
+export type PreviousEdition=SystemEdition & {sheetTemplate?:Sheet;dice?:DiceSet};
+export type Rulebook={officialEdition?:SystemEdition;previousEditions?:PreviousEdition[];format:'rpg-ruleset';version:1;themeKey?:string;visuals?:SystemVisuals;id:string;name:string;description:string;logo?:string;dice?:DiceSet;sheetTemplate?:Sheet;updatedAt:string;chapters:Rule[]};
 export const MAX_RULE_LOGO_BYTES=512*1024,MAX_RULE_LOGO_UPLOAD_BYTES=2*1024*1024;
 export function validRulebookLogo(value:unknown):value is string{
  if(typeof value!=='string'||value.length>Math.ceil(MAX_RULE_LOGO_BYTES/3)*4+40)return false;
@@ -146,10 +152,55 @@ export function validRules(value:unknown):value is Rule[]{
  return check(value,0);
 }
 export function makeRulebook(name:string,description='',logo?:string):Rulebook{return {format:'rpg-ruleset',version:1,id:uid(),name:name.trim(),description,...(logo?{logo}:{}),updatedAt:new Date().toISOString(),chapters:[]};}
-export function makeAB10Rulebook():Rulebook{return {...makeRulebook('AB10 — Absolute 10','O conjunto fixo do site. Consulte os capítulos e fundamentos do Absolute 10.'),id:AB10_RULEBOOK_ID,themeKey:'absolute10',chapters:JSON.parse(JSON.stringify(initialRules))};}
+function makeAB10Sheet(name: string, player: string, edition: AB10Edition): Sheet {
+ const sheet=makeSheet(name,player);
+ const resources=makeBlock('resources');
+ const number=(label:string):Field=>({id:uid(),label,type:'number',value:''});
+ if(edition==='2.0'){
+  resources.title='Recursos AB10 2.0';
+  resources.description='Preencha as reservas manualmente. Os máximos de UE e UM são provisórios.';
+  resources.fields=['UE atuais','UE máximas','UM atuais','UM máximas'].map(number);
+  sheet.blocks=[resources];
+ }else{
+  const attributes=makeBlock('attributes','main',1);
+  const constitution=number('Constituição'), dexterity=number('Destreza'), power=number('Poder'), level=number('Nível');
+  attributes.fields=[constitution,dexterity,power,level];
+  resources.title='Reservas do AB10 Legado';
+  resources.description='Preencha os atributos e o nível para calcular os máximos. O total atual é manual.';
+  const reserve=(label:string,attribute:Field):Field=>({
+   ...number(label),type:'comparison',
+   comparison:{maximum:0,ab10Legacy:{constitution:constitution.id,attribute:attribute.id,level:level.id}},
+  });
+  resources.fields=[reserve('Estamina',dexterity),reserve('Mana',power)];
+  sheet.blocks=[resources,attributes];
+ }
+ return {...sheet,ab10Edition:edition,system:{id:AB10_RULEBOOK_ID,name:'AB10 — Absolute 10'}};
+}
+export function makeAB10Rulebook():Rulebook{
+ return {...makeRulebook('AB10 — Absolute 10','AB10 2.0 é a edição oficial. A edição legada pode ser consultada no mesmo sistema.'),
+  id:AB10_RULEBOOK_ID,
+  officialEdition:{id:'2.0',label:'AB10 2.0 · Oficial',topicId:'welcome'},
+  previousEditions:[{id:'legacy',label:'AB10 · Legado',topicId:'legacy',sheetTemplate:makeAB10Sheet('Modelo AB10 Legado','','legacy')}],
+  themeKey:'absolute10',chapters:structuredClone(initialRules),sheetTemplate:makeAB10Sheet('Modelo AB10 2.0','','2.0')};
+}
 function validateRulebook(input:unknown):asserts input is Rulebook{
  if(!input||typeof input!=='object')throw new Error('Arquivo inválido. Escolha um conjunto .regras ou .json salvo pelo site.');
  const b=input as Rulebook;if(b.format!=='rpg-ruleset'||b.version!==1||typeof b.name!=='string'||!b.name.trim()||b.name.length>200||typeof b.description!=='string'||b.description.length>2000||!validRules(b.chapters))throw new Error('Conjunto inválido. Confira o nome, os capítulos e o formato do arquivo .regras.');
+ const editionIds=new Set<string>();
+ const checkEdition=(edition:SystemEdition)=>{
+  if(!edition||!validEditionId(edition.id)||typeof edition.label!=='string'||!edition.label.trim()||edition.label.length>200||
+     typeof edition.topicId!=='string'||!findRule(b.chapters,edition.topicId)||editionIds.has(edition.id))throw new Error('Edição de sistema inválida.');
+  editionIds.add(edition.id);
+ };
+ if(b.officialEdition!==undefined)checkEdition(b.officialEdition);
+ if(b.previousEditions!==undefined){
+  if(!b.officialEdition||!Array.isArray(b.previousEditions)||b.previousEditions.length>20)throw new Error('Histórico de edições inválido.');
+  for(const edition of b.previousEditions){
+   checkEdition(edition);
+   if(edition.sheetTemplate!==undefined)parseSheet(edition.sheetTemplate);
+   if(edition.dice!==undefined)parseDiceSet(edition.dice);
+  }
+ }
  if(b.dice!==undefined)parseDiceSet(b.dice);
  if(b.visuals!==undefined)parseSystemVisuals(b.visuals);
  if(b.logo!==undefined&&!validRulebookLogo(b.logo))throw new Error('Logo inválida. Use uma imagem PNG, JPG ou WebP enviada pelo editor do sistema.');
@@ -175,7 +226,7 @@ function normalizeSystemRollPolicy(book:Rulebook):Rulebook{
  return {...book,dice:{...catalog,resolution:{method:'numeric',...book.dice?.resolution,actionLimits:actions}},sheetTemplate:{...source,version:13,blocks,rolls}};
 }
 export function serializeRulebook(book:Rulebook):string{
- validateRulebook(book);book=normalizeSystemRollPolicy(book);const output=JSON.stringify({format:'rpg-ruleset',version:1,id:book.id,name:book.name,description:book.description,...(book.logo?{logo:book.logo}:{}),...(book.dice!==undefined?{dice:parseDiceSet(book.dice)}:{}),...(book.sheetTemplate?{sheetTemplate:bindSheetToRulebook(book.sheetTemplate,book)}:{}),updatedAt:book.updatedAt,chapters:book.chapters,...(book.visuals!==undefined?{visuals:parseSystemVisuals(book.visuals)}:{})},null,2);
+ validateRulebook(book);book=normalizeSystemRollPolicy(book);const output=JSON.stringify({format:'rpg-ruleset',version:1,id:book.id,name:book.name,description:book.description,...(book.logo?{logo:book.logo}:{}),...(book.dice!==undefined?{dice:parseDiceSet(book.dice)}:{}),...(book.sheetTemplate?{sheetTemplate:bindSheetToRulebook(book.sheetTemplate,book)}:{}),...(book.officialEdition?{officialEdition:book.officialEdition}:{}),...(book.previousEditions?{previousEditions:book.previousEditions}:{}),updatedAt:book.updatedAt,chapters:book.chapters,...(book.visuals!==undefined?{visuals:parseSystemVisuals(book.visuals)}:{})},null,2);
  if(new TextEncoder().encode(output).byteLength>MAX_RULEBOOK_BYTES)throw new Error('O conjunto ultrapassa a cota de '+contentQuotaLabel('ruleset')+', incluindo regras, imagens, personalização e ficha-modelo. Remova conteúdo ou use imagens menores.');return output;
 }
 export function parseRulebook(input:unknown):Rulebook{
@@ -183,7 +234,9 @@ export function parseRulebook(input:unknown):Rulebook{
  const topicIds=new Map<string,string>();const collect=(tree:Rule[])=>{for(const r of tree){topicIds.set(r.id,uid());collect(r.children);}};collect(normalized.chapters);
  const clone=(tree:Rule[]):Rule[]=>tree.map(r=>({id:topicIds.get(r.id)!,title:r.title,content:r.document?ruleDocumentText(r.document):r.content,...(r.document?{document:remapRuleDocument(r.document,topicIds)}:{}),status:r.status,children:clone(r.children)}));
  const book={...makeRulebook(normalized.name,normalized.description,normalized.logo),...(normalized.visuals!==undefined?{visuals:parseSystemVisuals(normalized.visuals)}:{}),...(normalized.dice!==undefined?{dice:parseDiceSet(normalized.dice)}:{}),updatedAt:typeof normalized.updatedAt==='string'&&!Number.isNaN(Date.parse(normalized.updatedAt))?normalized.updatedAt:new Date().toISOString(),chapters:clone(normalized.chapters)};
- return {...book,...(normalized.sheetTemplate?{sheetTemplate:bindSheetToRulebook(copySheet(normalized.sheetTemplate),book)}:{})};
+ const remapEdition=<T extends SystemEdition>(edition:T)=>({...edition,topicId:topicIds.get(edition.topicId)!});
+ return {...book,...(normalized.officialEdition?{officialEdition:remapEdition(normalized.officialEdition)}:{}),
+  ...(normalized.previousEditions?{previousEditions:normalized.previousEditions.map(remapEdition)}:{}),...(normalized.sheetTemplate?{sheetTemplate:bindSheetToRulebook(copySheet(normalized.sheetTemplate),book)}:{})};
 }
 // Reuse the complete sheet importer so all field, dice and tab references are
 // remapped together. Neither a model draft nor a character shares mutable data.
@@ -195,19 +248,24 @@ export function withRulebookSheetTemplate(book:Rulebook,source:Sheet|undefined):
  if(next.sheetTemplate)next={...next,sheetTemplate:bindSheetToRulebook(next.sheetTemplate,next)};
  serializeRulebook(next);return next;
 }
-export function characterFromRulebook(book:Rulebook,name:string,player=''):Sheet{
- if(!book.sheetTemplate)throw new Error('Este conjunto ainda não possui uma ficha-modelo.');
- book=normalizeSystemRollPolicy(book);
- return bindSheetToRulebook({...copySheet(book.sheetTemplate!),name:name.trim()||'Novo personagem',player},book);
+export function characterFromRulebook(book:Rulebook,name:string,player='',editionId=book.officialEdition?.id):Sheet{
+ const previous=editionId!==book.officialEdition?.id?book.previousEditions?.find(e=>e.id===editionId):undefined;
+ if(editionId!==book.officialEdition?.id&&!previous)throw new Error('A edição selecionada não está disponível.');
+ const editionBook=normalizeSystemRollPolicy(previous?{...book,sheetTemplate:previous.sheetTemplate,dice:previous.dice}:book);
+ if(!editionId&&!editionBook.sheetTemplate)throw new Error('Este conjunto ainda não possui uma ficha-modelo.');
+ const sheet=editionBook.sheetTemplate?{...copySheet(editionBook.sheetTemplate),name:name.trim()||'Novo personagem',player}:makeSheet(name,player);
+ const bound=bindSheetToRulebook({...sheet,system:undefined},editionBook);
+ return editionId?{...bound,systemEdition:editionId}:bound;
 }
 /** Only the dice context follows the system; character structure and values stay independent. */
 export function bindSheetToRulebook(sheet:Sheet,book:Pick<Rulebook,'id'|'name'|'dice'>):Sheet{
+ if(book.id===AB10_RULEBOOK_ID&&sheet.system?.id===AB10_RULEBOOK_ID)return sheet;
  const system:SheetSystem={id:book.id,name:book.name,...(book.dice!==undefined?{dice:parseDiceSet(book.dice)}:{})};
  if(JSON.stringify(sheet.system)===JSON.stringify(system))return sheet;
  return {...sheet,system};
 }
 export function syncSheetSystem(sheet:Sheet,books:Rulebook[]):Sheet{
- const book=sheet.system&&books.find(b=>b.id===sheet.system!.id);return book?bindSheetToRulebook(sheet,book):sheet;
+ const book=sheet.system&&books.find(b=>b.id===sheet.system!.id);return book&&!book.officialEdition&&!sheet.systemEdition?bindSheetToRulebook(sheet,book):sheet;
 }
 export function addRulebook(library:Rulebook[],book:Rulebook):Rulebook[]{
  if(library.filter(b=>b.id!==AB10_RULEBOOK_ID).length>=MAX_RULEBOOKS)throw new Error('Você já tem 50 conjuntos nesta página. Salve e remova um para criar outro.');

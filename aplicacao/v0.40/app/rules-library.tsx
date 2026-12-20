@@ -13,6 +13,7 @@ import { RuleTopicContent } from './rule-topic-content';
 import { ruleAnchorId,ruleDocumentHeadings } from '../lib/rule-document';
 import { RulebookMetadataDialog,type RulebookMetadata } from './rulebook-metadata';
 import { RulebookSheetLink } from './rulebook-sheet-link';
+import { AB10SpellDifficulty } from './ab10-spell-difficulty';
 import { RulesIndex } from './rules-index';
 import { WorkspaceHeading } from './orbital-workspace';
 import { OrbitalSystemScene } from './orbital-system-scene';
@@ -74,11 +75,12 @@ export function RulesLibrary({orbital=false,nebulae=true,systemApproach,approach
  },[activeId,topicId,anchorId,onEditorDirtyChange]);
  const book=books.find(b=>b.id===activeId),fixed=book?.id===AB10_RULEBOOK_ID,customCount=books.filter(b=>b.id!==AB10_RULEBOOK_ID).length;
  const requested=book&&topicId!==undefined?findRule(book.chapters,topicId):undefined;
- const selected=requested||book?.chapters[0],location=book&&selected?ruleLocation(book.chapters,selected.id):undefined;
+ const selected=requested||(book?.officialEdition?findRule(book.chapters,book.officialEdition.topicId):book?.chapters[0]),location=book&&selected?ruleLocation(book.chapters,selected.id):undefined;
  const missingTopic=!!book&&topicId!==undefined&&!requested;
  const selectedAnchor=anchorId&&requested&&ruleDocumentHeadings(requested.document).some(h=>h.id===anchorId)?anchorId:undefined;
  const sceneView:OrbitalView=(!orbital||editor||anchorId||topicId!==undefined&&view!=='orbit')?'reading':requested?'focus':'exploration';
  const liquid = orbital && book && !approaching && sceneView !== 'reading';
+ const legacyTopic=fixed&&(selected?.id==='legacy'||selected?.id.startsWith('legacy-'));
  const indexSelection=editor?.id??(orbital&&sceneView==='exploration'?undefined:selected?.id);
  const total=book?countRules(book.chapters):0,canAdd=!!book&&!fixed&&total<MAX_RULE_TOPICS,filtered=book?filterRules(book.chapters,query):[];
  function guarded(action:()=>void){if(editor&&editorDirty){setPending(()=>action);return;}setEditor(null);markEditorDirty(false);setPending(null);action();}
@@ -188,6 +190,9 @@ export function RulesLibrary({orbital=false,nebulae=true,systemApproach,approach
     <div className="page-eyebrow">{fixed?'ABSOLUTE 10 / CONJUNTO FIXO':'SEU SISTEMA, SUAS HISTÓRIAS'}</div>
     <div className="page-title-row ruleset-title"><div className="ruleset-heading-copy"><h1>{book.name}<span className="accent">.</span></h1><p className="ruleset-desktop-description">{book.description||'Organize o seu sistema em capítulos e subseções.'}</p>{book.description&&<details className="ruleset-mobile-description"><summary><Info size={14}/> Sobre o sistema</summary><p>{book.description}</p></details>}</div><div className="action-group wrap ruleset-header-actions">{readerActions}</div></div>
    </>}
+   {book.officialEdition&&<div className="action-group wrap" role="group" aria-label="Edições do sistema">
+    {[book.officialEdition,...(book.previousEditions||[])].map(edition=><button key={edition.id} type="button" className="button secondary" onClick={()=>choose(edition.topicId,undefined,true)}>{edition.label}</button>)}
+   </div>}
    <div className="ruleset-compact-context">{orbital && !liquid && <RulesetGlassLens/>}
    <div className="ruleset-context-block"><div className="ruleset-context-info"><span>{fixed?<><LockKeyhole size={14}/> Conjunto fixo · somente consulta</>:<><BookOpen size={14}/> Seu conjunto · edição livre</>}</span><span className="ruleset-topic-count">{total}/{MAX_RULE_TOPICS} tópicos</span></div>{!fixed&&<button type="button" className="button secondary ruleset-edit" onClick={()=>{setMetadata({id:book.id,name:book.name,description:book.description,logo:book.logo,dice:book.dice,visuals:book.visuals});}}><Pencil size={16}/> Editar sistema</button>}</div>
    <RulebookSheetLink notify={notify} key={book.id} book={book} characters={characters} onCreate={()=>guarded(()=>onEditTemplate(book,true))} onOpen={()=>guarded(()=>onEditTemplate(book))} onCharacter={()=>guarded(()=>onCreateCharacter(book))} onLink={source=>onLinkTemplate(book,source)} onUnlink={()=>onLinkTemplate(book,undefined)}/>
@@ -206,8 +211,9 @@ export function RulesLibrary({orbital=false,nebulae=true,systemApproach,approach
       <button type="button" className="text-button" onClick={returnToOrbit}><Orbit size={17} aria-hidden="true"/> {requested?'Voltar à órbita':'Mapa do sistema'}</button>
      </div>}
      {pending&&<div className="rule-unsaved-notice" role="alert">Há alterações neste tópico. Salve ou cancele antes de navegar.<div><button type="button" className="button secondary" onClick={()=>setPending(null)}>Continuar edição</button><button type="button" className="button secondary" onClick={()=>{const action=pending;cancelTopic();action();}}>Descartar e seguir</button></div></div>}
-     {editor&&!fixed?<RuleTopicEditor key={editor.id} initial={editor} book={book} onSave={saveTopic} onCancel={cancelTopic} onDirtyChange={markEditorDirty}/>:selected?<><div className="article-top"><span className={'status '+selected.status}><span/>{statuses[selected.status]}</span>{!fixed&&<div className="action-group"><Tool label="Mover tópico para cima" disabled={location?.index===0} onClick={()=>reorder(-1)}><ArrowUp size={17}/></Tool><Tool label="Mover tópico para baixo" disabled={location?.index===(location?.count||0)-1} onClick={()=>reorder(1)}><ArrowDown size={17}/></Tool><Tool label="Editar tópico" onClick={startEdit}><Pencil size={17}/></Tool><Tool label="Remover tópico" onClick={removeChapter}><Trash2 size={17}/></Tool></div>}</div>
+     {editor&&!fixed?<RuleTopicEditor key={editor.id} initial={editor} book={book} onSave={saveTopic} onCancel={cancelTopic} onDirtyChange={markEditorDirty}/>:selected?<><div className="article-top"><span className={'status '+selected.status}><span/>{legacyTopic?'Legado':fixed&&selected.status==='draft'?'Provisório':statuses[selected.status]}</span>{!fixed&&<div className="action-group"><Tool label="Mover tópico para cima" disabled={location?.index===0} onClick={()=>reorder(-1)}><ArrowUp size={17}/></Tool><Tool label="Mover tópico para baixo" disabled={location?.index===(location?.count||0)-1} onClick={()=>reorder(1)}><ArrowDown size={17}/></Tool><Tool label="Editar tópico" onClick={startEdit}><Pencil size={17}/></Tool><Tool label="Remover tópico" onClick={removeChapter}><Trash2 size={17}/></Tool></div>}</div>
       <nav className="ruleset-chapter-path" aria-label="Caminho do tópico">{location?.trail.map((item,i)=><span key={item.id}>{i>0&&<ChevronRight size={12}/>}<button type="button" onClick={()=>choose(item.id)} aria-current={item.id===selected.id?'page':undefined}>{item.title}</button></span>)}</nav><h2>{selected.title}</h2><div className="article-divider"/>{selected.content||selected.document?.content?.some(n=>n.type!=='paragraph')?<RuleTopicContent topic={selected} book={book} onNavigate={(id,anchor)=>choose(id,anchor,true)}/>:<div className="reserved"><BookOpen size={29}/><h3>{fixed?'Conteúdo em preparação.':'Este capítulo está pronto para crescer.'}</h3><p>{fixed?'Este espaço está reservado para o conteúdo do AB10, o conjunto fixo do site.':'Escreva as regras deste assunto e crie subseções para organizar os detalhes.'}</p>{!fixed&&<button type="button" className="button secondary" onClick={startEdit}><Pencil size={16}/> Escrever conteúdo</button>}</div>}
+      {fixed&&selected.id==='magic-difficulty'&&<AB10SpellDifficulty/>}
       {selected.children.length>0&&<div className="subsection-list"><h3>Neste tópico</h3>{selected.children.map((r,i)=><button type="button" key={r.id} onClick={()=>choose(r.id)}><span>{String(i+1).padStart(2,'0')}</span>{r.title}<ArrowRight size={16}/></button>)}</div>}
       {!fixed&&<><button type="button" className="add-subsection" disabled={!canAdd||(location?.depth||0)>=MAX_RULE_DEPTH-1} onClick={()=>startChapter(selected.id)}><Plus size={17}/> Adicionar subseção</button>{(location?.depth||0)>=MAX_RULE_DEPTH-1&&<p className="ruleset-limit-note">Este tópico chegou ao limite de 12 níveis de subdivisão.</p>}</>}
      </>:<div className="ruleset-empty-book"><span><BookOpen size={34}/></span><h2>O primeiro capítulo é seu.</h2><p>{fixed?'Este conjunto ainda não possui capítulos.':<>Use <strong>Novo capítulo</strong> para começar pela apresentação do sistema, criação de personagens ou outro assunto.</>}</p></div>}
