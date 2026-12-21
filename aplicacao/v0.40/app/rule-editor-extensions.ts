@@ -106,7 +106,17 @@ export function cursorSyntaxPlugin(){return new Plugin({key:new PluginKey('ruleC
 const CursorSyntax=Extension.create({name:'ruleCursorSyntax',addProseMirrorPlugins(){return [formattingBoundaryPlugin(),cursorSyntaxPlugin()];}});
 export function headingAnchorPlugin(){return new Plugin({key:new PluginKey('ruleHeadingAnchors'),appendTransaction(transactions,old,state){if(!transactions.some(t=>t.docChanged))return null;const ids=new Set<string>(),tr=state.tr;state.doc.descendants((node,pos)=>{if(node.type.name!=='heading')return;let id=node.attrs.id;if(typeof id!=='string'||!id||id.length>100||/[\s\u0000-\u001f]/u.test(id)||ids.has(id)){id=newRuleHeadingId();tr.setNodeMarkup(pos,undefined,{...node.attrs,id});}ids.add(id);});return tr.docChanged?tr.setMeta('addToHistory',false):null;}});}
 const HeadingAnchors=Extension.create({name:'ruleHeadingAnchors',addProseMirrorPlugins(){return [headingAnchorPlugin()];}});
-export const ruleEditorExtensions=()=>[StarterKit.configure({heading:false,link:false,trailingNode:false}),RuleHeading,SmallRuleText,RuleBlockWriting,Highlight,RuleLink,CursorSyntax,HeadingAnchors];
+// Preserve authored tables when an exported rulebook is opened in the editor.
+const RuleTableNodes = [
+ {name:'table',content:'tableRow+',tag:'table',group:'block'},
+ {name:'tableRow',content:'(tableCell | tableHeader)+',tag:'tr'},
+ {name:'tableCell',content:'paragraph+',tag:'td'},
+ {name:'tableHeader',content:'paragraph+',tag:'th'},
+].map(({name,content,tag,group})=>Node.create({
+ name,content,group,isolating:true,
+ renderHTML(){return tag==='table'?['table',['tbody',0]]:[tag,0];},
+}));
+export const ruleEditorExtensions=()=>[StarterKit.configure({heading:false,link:false,trailingNode:false}),RuleHeading,SmallRuleText,RuleBlockWriting,Highlight,RuleLink,CursorSyntax,HeadingAnchors,...RuleTableNodes];
 /** Keep pasted content within the editor schema; active content and event handlers never enter it. */
 export function cleanPastedRuleHTML(html:string){
  const parsed=new DOMParser().parseFromString(html,'text/html');parsed.querySelectorAll('script,style,iframe,object,embed,svg,math,form,input,textarea,button,video,audio').forEach(el=>el.remove());

@@ -99,3 +99,43 @@ test('A referência oficial governa a edição padrão, mesmo com identificadore
   assert.equal(findRule(imported.chapters,imported.officialEdition.topicId).title,'vigente');
   assert.equal(findRule(imported.chapters,imported.previousEditions[0].topicId).title,'anterior');
 });
+
+test('A edição documental preserva as tabelas de economia e recuperação e o vínculo entre ações', async () => {
+  const { parseRulebook, serializeRulebook } = await import('../lib/model.ts');
+  const { ruleDocumentHeadings } = await import('../lib/rule-document.ts');
+  const imported = parseRulebook(JSON.parse(serializeRulebook(book)));
+  const topic = id => findRule(book.chapters, id);
+  const nodes = node => [node, ...(node.content ?? []).flatMap(nodes)];
+  const importedTopic = id => {
+    const title = topic(id).title;
+    const flatten = chapters => chapters.flatMap(chapter => [chapter, ...flatten(chapter.children)]);
+    return flatten(imported.chapters).find(chapter => chapter.title === title);
+  };
+  const tables = id => nodes(importedTopic(id).document).filter(node => node.type === 'table');
+
+  assert.equal(tables('economy')[0].content.length, 5);
+  assert.match(topic('economy').content, /10\.000 GD/);
+  assert.equal(tables('life-recovery').length, 1);
+  assert.match(topic('life-recovery').content, /Constituição × \(Nível \+ 1\)/);
+  assert.equal(tables('legacy-recovery').length, 3);
+  assert.match(topic('legacy-reserves').content, /PE = Constituição \+ \(Destreza × Nível\)/);
+  assert.match(topic('legacy-intensification').content, /24 Mana/);
+
+  const visit = chapters => chapters.forEach(chapter => {
+    if (chapter.document) {
+      for (const mark of nodes(chapter.document).flatMap(node => node.marks ?? [])) {
+        if (mark.type !== 'ruleLink' || mark.attrs.kind !== 'internal') continue;
+        const target = findRule(imported.chapters, mark.attrs.topicId);
+        assert.ok(target, chapter.id + ' → ' + mark.attrs.topicId);
+        if (mark.attrs.anchorId) {
+          assert.ok(ruleDocumentHeadings(target.document).some(heading => heading.id === mark.attrs.anchorId));
+        }
+      }
+    }
+    visit(chapter.children);
+  });
+  visit(imported.chapters);
+  assert.match(topic('precision').content, /6d8/);
+  assert.equal(topic('feira-das-apostas').status, 'test');
+  assert.equal(topic('development-map').status, 'draft');
+});
