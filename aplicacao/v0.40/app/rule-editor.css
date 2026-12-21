@@ -33,3 +33,9 @@
 /* Small text is a paragraph style; existing paragraph and heading sizes stay intact. */
 .rule-rich-content p[data-rule-size="small"]{font-size:.88em;line-height:1.7;margin-bottom:.85em;color:var(--muted)}
 .rule-rich-content p[data-rule-size="small"] code{font-size:.95em}
+
+.rule-table-scroll{max-width:100%;overflow-x:auto;margin:1.2em 0}
+.rule-rich-content table{width:100%;border-collapse:collapse;line-height:1.5}
+.rule-rich-content :is(th,td){padding:.55em .75em;text-align:start;vertical-align:top;border:1px solid var(--line)}
+.rule-rich-content th{background:var(--surface-soft)}
+.rule-rich-content :is(th,td)>p:last-child{margin-bottom:0}

@@ -7,7 +7,7 @@ export type RuleHeading={id:string;title:string;level:number};
 export type RuleLinkTarget={topicId:string;anchorId?:string;title:string;path:string;kind:'topic'|'heading'};
 type Topic={id:string;title:string;content:string;document?:RuleDocument;children:Topic[]};
 export const MAX_RULE_DOCUMENT_BYTES=250000;
-const blockTypes=new Set(['paragraph','heading','blockquote','bulletList','orderedList','codeBlock','horizontalRule']);
+const blockTypes=new Set(['paragraph','heading','blockquote','bulletList','orderedList','codeBlock','horizontalRule','table']);
 const simpleMarks=new Set(['bold','italic','underline','strike','code','highlight']);
 const identifier=(v:unknown)=>typeof v==='string'&&v.length>0&&v.length<=100&&!/[\s\u0000-\u001f]/u.test(v);
 export function safeRuleURL(input:unknown):string|null{
@@ -26,7 +26,10 @@ export function validRuleDocument(input:unknown):input is RuleDocument{
   const n=value as RuleDocNode;if(Object.keys(n).some(k=>!['type','attrs','text','marks','content'].includes(k)))return false;
   if(typeof n.type!=='string')return false;
   if(parent==='root'&&n.type!=='doc'||parent==='doc'&&!blockTypes.has(n.type)||['paragraph','heading'].includes(parent)&&!['text','hardBreak'].includes(n.type)||parent==='codeBlock'&&n.type!=='text'||['bulletList','orderedList'].includes(parent)&&n.type!=='listItem'||['blockquote','listItem'].includes(parent)&&!blockTypes.has(n.type))return false;
-  if(!['doc','listItem','text','hardBreak',...blockTypes].includes(n.type))return false;
+  if(!['doc','listItem','text','hardBreak','tableRow','tableCell','tableHeader',...blockTypes].includes(n.type))return false;
+  if(parent==='table'&&n.type!=='tableRow'||parent==='tableRow'&&!['tableCell','tableHeader'].includes(n.type)||
+     ['tableCell','tableHeader'].includes(parent)&&n.type!=='paragraph'||
+     n.type==='tableRow'&&parent!=='table'||['tableCell','tableHeader'].includes(n.type)&&parent!=='tableRow')return false;
   if(n.attrs!==undefined&&(!n.attrs||typeof n.attrs!=='object'||Array.isArray(n.attrs)))return false;
   const a=n.attrs||{},allowed=n.type==='heading'?['level','id']:n.type==='paragraph'?['ruleSize']:n.type==='orderedList'?['start','type']:n.type==='codeBlock'?['language']:[];
   if(Object.keys(a).some(k=>!allowed.includes(k)))return false;
@@ -40,7 +43,7 @@ export function validRuleDocument(input:unknown):input is RuleDocument{
   if(n.marks!==undefined){if(n.type!=='text'||!Array.isArray(n.marks)||n.marks.length>7)return false;const seen=new Set<string>();for(const m of n.marks){if(!m||typeof m!=='object'||Object.keys(m).some(k=>!['type','attrs'].includes(k))||seen.has(m.type))return false;seen.add(m.type);if(m.type==='ruleLink'){if(!validRuleLink(m.attrs))return false;}else if(!simpleMarks.has(m.type)||m.attrs!==undefined&&Object.keys(m.attrs).length>0)return false;}}
   if(['text','hardBreak','horizontalRule'].includes(n.type))return n.content===undefined;
   if(n.content!==undefined&&!Array.isArray(n.content))return false;const children=n.content||[];
-  if(['doc','blockquote','bulletList','orderedList','listItem'].includes(n.type)&&!children.length)return false;
+  if(['doc','blockquote','bulletList','orderedList','listItem','table','tableRow','tableCell','tableHeader'].includes(n.type)&&!children.length)return false;
   if(n.type==='listItem'&&children[0]?.type!=='paragraph')return false;
   ancestors.add(value);const ok=children.every(c=>check(c,n.type,depth+1));ancestors.delete(value);return ok;
  }
@@ -48,7 +51,7 @@ export function validRuleDocument(input:unknown):input is RuleDocument{
 }
 export function ruleDocumentText(node:RuleDocNode):string{
  if(node.type==='text')return node.text||'';if(node.type==='hardBreak')return '\n';
- const children=node.content||[],separator=['paragraph','heading','codeBlock'].includes(node.type)?'':['bulletList','orderedList','listItem'].includes(node.type)?'\n':'\n\n';return children.map(ruleDocumentText).join(separator);
+ const children=node.content||[],separator=node.type==='tableRow'?' | ':node.type==='table'?'\n':['paragraph','heading','codeBlock'].includes(node.type)?'':['bulletList','orderedList','listItem'].includes(node.type)?'\n':'\n\n';return children.map(ruleDocumentText).join(separator);
 }
 export function documentFromText(content:string):RuleDocument{
  return {type:'doc',content:(content?content.split('\n\n'):['']).map(paragraph=>({type:'paragraph',...(paragraph?{content:paragraph.split('\n').flatMap((text,i)=>[...(i?[{type:'hardBreak'}]:[]),...(text?[{type:'text',text}]:[])])}:{})}))};
